@@ -184,12 +184,6 @@ class Preferences(context: Context) {
             setValueInProvider(ENABLE, enable)
         }
 
-    var autoStartOnLaunch: Boolean
-        get() = getBooleanPref(AUTO_START_ON_LAUNCH, true)
-        set(value) {
-            setValueInProvider(AUTO_START_ON_LAUNCH, value)
-        }
-
     internal var wifiVpnPolicy: String
         get() = getPrefData(WIFI_VPN_POLICY).first.orEmpty()
         set(value) = setValueInProvider(WIFI_VPN_POLICY, value)
@@ -343,7 +337,6 @@ class Preferences(context: Context) {
         const val CUSTOM_GEOSITE_IMPORTED: String = "CustomGeositeImported"
         const val CONFIG_FILES_ORDER: String = "ConfigFilesOrder"
         const val DISABLE_VPN: String = "DisableVpn"
-        const val AUTO_START_ON_LAUNCH: String = "AutoStartOnLaunch"
         private const val WIFI_VPN_POLICY = "WifiVpnPolicy"
         const val CONNECTIVITY_TEST_TARGET: String = "ConnectivityTestTarget"
         const val CONNECTIVITY_TEST_TIMEOUT: String = "ConnectivityTestTimeout"
