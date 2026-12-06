@@ -252,17 +252,6 @@ fun SettingsScreen(
         PreferenceCategoryTitle(stringResource(R.string.general))
 
         ListItem(
-            headlineContent = { Text(stringResource(R.string.auto_start_on_launch_title)) },
-            supportingContent = { Text(stringResource(R.string.auto_start_on_launch_summary)) },
-            trailingContent = {
-                Switch(
-                    checked = settingsState.switches.autoStartOnLaunch,
-                    onCheckedChange = { mainViewModel.setAutoStartOnLaunchEnabled(it) }
-                )
-            }
-        )
-
-        ListItem(
             headlineContent = { Text(stringResource(R.string.theme_title)) },
             supportingContent = {
                 Text(stringResource(id = R.string.theme_summary))

@@ -9,7 +9,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.application
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,7 +39,6 @@ fun MainScreen(
     val bottomNavController = rememberNavController()
 
     val launchers = rememberMainScreenLaunchers(mainViewModel)
-    val autoStartRequest by mainViewModel.autoStartRequest.collectAsState()
 
     val logViewModel: LogViewModel = viewModel(
         factory = LogViewModelFactory(mainViewModel.application)
@@ -65,10 +63,6 @@ fun MainScreen(
     }
 
     var lastNavigationTime = 0L
-
-    LaunchedEffect(autoStartRequest) {
-        mainViewModel.autoStartServiceOnLaunch(autoStartRequest, launchers.vpnPrepareLauncher)
-    }
 
     LaunchedEffect(Unit) {
         mainViewModel.uiEvent.collectLatest { event ->

@@ -96,7 +96,6 @@ class MainViewModel(application: Application) :
                 httpProxyEnabled = prefs.httpProxyEnabled,
                 bypassLanEnabled = prefs.bypassLan,
                 disableVpn = prefs.disableVpn,
-                autoStartOnLaunch = prefs.autoStartOnLaunch,
                 themeMode = prefs.theme
             ),
             info = InfoStates(
@@ -134,11 +133,6 @@ class MainViewModel(application: Application) :
 
     private val _selectedConfigFile = MutableStateFlow<File?>(null)
     val selectedConfigFile: StateFlow<File?> = _selectedConfigFile.asStateFlow()
-
-    private val _autoStartRequest = MutableStateFlow(0L)
-    val autoStartRequest: StateFlow<Long> = _autoStartRequest.asStateFlow()
-    private var handledAutoStartRequest = 0L
-    private val initializationJob: Job
 
     private val _geoipDownloadProgress = MutableStateFlow<String?>(null)
     val geoipDownloadProgress: StateFlow<String?> = _geoipDownloadProgress.asStateFlow()
@@ -178,7 +172,7 @@ class MainViewModel(application: Application) :
 
         setupGlobalSocksAuthenticator()
 
-        initializationJob = viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
             _isServiceEnabled.value = isServiceRunning(application, TProxyService::class.java)
 
             extractAssetsIfNeeded()
@@ -201,7 +195,6 @@ class MainViewModel(application: Application) :
                 httpProxyEnabled = prefs.httpProxyEnabled,
                 bypassLanEnabled = prefs.bypassLan,
                 disableVpn = prefs.disableVpn,
-                autoStartOnLaunch = prefs.autoStartOnLaunch,
                 themeMode = prefs.theme
             ),
             info = _settingsState.value.info.copy(
@@ -569,13 +562,6 @@ class MainViewModel(application: Application) :
         )
     }
 
-    fun setAutoStartOnLaunchEnabled(enabled: Boolean) {
-        prefs.autoStartOnLaunch = enabled
-        _settingsState.value = _settingsState.value.copy(
-            switches = _settingsState.value.switches.copy(autoStartOnLaunch = enabled)
-        )
-    }
-
     fun setDisableVpnEnabled(enabled: Boolean) {
         prefs.disableVpn = enabled
         _settingsState.value = _settingsState.value.copy(
@@ -632,30 +618,6 @@ class MainViewModel(application: Application) :
 
     fun showExportFailedSnackbar() {
         _uiEvent.trySend(MainViewUiEvent.ShowSnackbar(application.getString(R.string.export_failed)))
-    }
-
-    fun requestServiceAutoStart() {
-        _autoStartRequest.value += 1
-    }
-
-    suspend fun autoStartServiceOnLaunch(
-        request: Long,
-        vpnPrepareLauncher: ActivityResultLauncher<Intent>
-    ) {
-        if (request == 0L || request <= handledAutoStartRequest) return
-
-        // Wait for assets, service state and the saved config selection to be ready.
-        initializationJob.join()
-        if (request <= handledAutoStartRequest) return
-        handledAutoStartRequest = request
-
-        // Check the saved choice after initialization; manual starts ignore this setting.
-        if (!prefs.autoStartOnLaunch) return
-        if (!prefs.disableVpn && WifiVpnSettings.isEnabled(application)) return
-
-        // An empty installation stays available for importing its first config.
-        if (_selectedConfigFile.value?.isFile != true) return
-        startServiceIfStopped(vpnPrepareLauncher)
     }
 
     fun startServiceIfStopped(vpnPrepareLauncher: ActivityResultLauncher<Intent>) {
