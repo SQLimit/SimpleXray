@@ -25,11 +25,13 @@ class QuickTileService : TileService() {
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "QuickTileService created.")
+        WifiVpnMonitorService.recover(this, "tile-bound")
     }
 
     override fun onStartListening() {
         super.onStartListening()
         Log.d(TAG, "QuickTileService started listening.")
+        WifiVpnMonitorService.recover(this, "tile-visible")
 
         IntentFilter().apply {
             addAction(TProxyService.ACTION_START)
@@ -61,6 +63,7 @@ class QuickTileService : TileService() {
     override fun onClick() {
         super.onClick()
         Log.d(TAG, "QuickTileService clicked.")
+        WifiVpnMonitorService.recover(this, "tile-click")
 
         qsTile.run {
             if (state == Tile.STATE_INACTIVE) {
@@ -99,7 +102,7 @@ class QuickTileService : TileService() {
         Intent(this, TProxyService::class.java).apply {
             this.action = action
         }.also { intent ->
-            startService(intent)
+            if (startService(intent) != null) WifiVpnMonitorService.manualChange()
         }
     }
 
