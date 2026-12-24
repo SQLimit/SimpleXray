@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -41,9 +42,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.simplexray.an.R
 import com.simplexray.an.prefs.WifiVpnSettings
+import com.simplexray.an.service.WifiMonitorLog
 import com.simplexray.an.service.WifiVpnMonitorService
+
+private enum class WifiLocationAccess { NO_PRECISE, FOREGROUND, BACKGROUND }
 
 @Composable
 internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
@@ -60,6 +66,25 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
 
     fun isLocationEnabled(): Boolean =
         context.getSystemService(LocationManager::class.java)?.isLocationEnabled == true
+
+    fun locationAccess() = when {
+        !hasPreciseLocation() -> WifiLocationAccess.NO_PRECISE
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED -> WifiLocationAccess.BACKGROUND
+        else -> WifiLocationAccess.FOREGROUND
+    }
+
+    var access by remember(context) { mutableStateOf(locationAccess()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        access = locationAccess()
+        if (error == R.string.wifi_vpn_location_permission && hasPreciseLocation()) error = null
+        if (error == R.string.wifi_vpn_location_disabled && isLocationEnabled()) error = null
+    }
+
+    fun openAppSettings() {
+        val appUri = Uri.fromParts("package", context.packageName, null)
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri))
+    }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -102,6 +127,7 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
     val locationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        access = locationAccess()
         when {
             !hasPreciseLocation() -> error = R.string.wifi_vpn_location_permission
             !isLocationEnabled() -> error = R.string.wifi_vpn_location_disabled
@@ -141,8 +167,10 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
         supportingContent = {
             Text(stringResource(when {
                 enabled && vpnDisabled -> R.string.wifi_vpn_core_only
-                enabled && !hasPreciseLocation() -> R.string.wifi_vpn_location_permission
+                enabled && access == WifiLocationAccess.NO_PRECISE -> R.string.wifi_vpn_location_permission
                 enabled && !isLocationEnabled() -> R.string.wifi_vpn_location_disabled
+                enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    access == WifiLocationAccess.FOREGROUND -> R.string.wifi_vpn_recovery_summary
                 enabled -> R.string.wifi_vpn_summary_enabled
                 else -> R.string.wifi_vpn_summary_disabled
             }))
@@ -152,6 +180,7 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
 
     if (!editing) return
 
+    var recentEvents by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = { editing = false },
         title = { Text(stringResource(R.string.wifi_vpn_title)) },
@@ -188,6 +217,42 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
                         error == R.string.wifi_vpn_rules_empty
                 )
                 Text(stringResource(R.string.wifi_vpn_requirements))
+                if (draftEnabled && !vpnDisabled) {
+                    // Android 11+ requires background location to recover from a background start.
+                    // Granting it is optional and separate from saving the Wi-Fi rules.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        when (access) {
+                            WifiLocationAccess.NO_PRECISE -> Text(stringResource(R.string.wifi_vpn_recovery_first))
+                            WifiLocationAccess.BACKGROUND -> Text(stringResource(R.string.wifi_vpn_recovery_granted))
+                            WifiLocationAccess.FOREGROUND -> {
+                                Text(stringResource(R.string.wifi_vpn_recovery_explanation))
+                                TextButton(onClick = ::openAppSettings) {
+                                    Text(stringResource(R.string.wifi_vpn_open_app_permissions))
+                                }
+                            }
+                        }
+                    }
+                    if (enabled) {
+                        TextButton(onClick = {
+                            recentEvents = if (recentEvents == null) {
+                                WifiMonitorLog.recent(context)
+                            } else null
+                        }) {
+                            Text(stringResource(
+                                if (recentEvents == null) R.string.wifi_vpn_recent_events
+                                else R.string.wifi_vpn_hide_events
+                            ))
+                        }
+                        recentEvents?.let { lines ->
+                            SelectionContainer {
+                                Text(
+                                    if (lines.isBlank()) stringResource(R.string.wifi_vpn_no_events) else lines,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
                 error?.let { message ->
                     Text(stringResource(message), color = MaterialTheme.colorScheme.error)
                 }
@@ -196,10 +261,7 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
                         context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                     }) { Text(stringResource(R.string.wifi_vpn_open_location_settings)) }
                 } else if (error == R.string.wifi_vpn_location_permission) {
-                    TextButton(onClick = {
-                        val appUri = Uri.fromParts("package", context.packageName, null)
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri))
-                    }) { Text(stringResource(R.string.wifi_vpn_open_app_permissions)) }
+                    TextButton(onClick = ::openAppSettings) { Text(stringResource(R.string.wifi_vpn_open_app_permissions)) }
                 }
             }
         },

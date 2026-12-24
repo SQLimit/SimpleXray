@@ -22,6 +22,8 @@ import com.simplexray.an.common.ROUTE_SETTINGS
 import com.simplexray.an.common.ROUTE_STATS
 import com.simplexray.an.common.rememberMainScreenCallbacks
 import com.simplexray.an.common.rememberMainScreenLaunchers
+import com.simplexray.an.service.TProxyService
+import com.simplexray.an.service.WifiVpnMonitorService
 import com.simplexray.an.ui.navigation.BottomNavHost
 import com.simplexray.an.ui.scaffold.AppScaffold
 import com.simplexray.an.viewmodel.LogViewModel
@@ -79,7 +81,10 @@ fun MainScreen(
                 }
 
                 is MainViewUiEvent.StartService -> {
-                    mainViewModel.application.startService(event.intent)
+                    val started = mainViewModel.application.startService(event.intent)
+                    if (started != null && event.intent.action != TProxyService.ACTION_RELOAD_CONFIG) {
+                        WifiVpnMonitorService.manualChange()
+                    }
                 }
 
                 is MainViewUiEvent.RefreshConfigList -> {

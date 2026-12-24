@@ -35,7 +35,14 @@
     <string name="wifi_vpn_rules_format">Enter one Wi-Fi name (SSID) per line. To distinguish networks with the same name, use SSID | BSSID, for example Home | 12:34:56:78:9A:BC.</string>
     <string name="wifi_vpn_rules_invalid">Check the network names and BSSIDs. A BSSID must contain six pairs of hexadecimal digits separated by colons.</string>
     <string name="wifi_vpn_rules_empty">Enter at least one trusted Wi-Fi network.</string>
-    <string name="wifi_vpn_requirements">Turn off Android’s Always-on VPN for SimpleXray. Wi-Fi monitoring runs in the background with a notification.</string>
+    <string name="wifi_vpn_requirements">Turn off Android’s Always-on VPN for SimpleXray. You can hide the Wi-Fi monitoring notification in Android settings.</string>
+    <string name="wifi_vpn_recovery_summary">Automatic switching is on. Allow background location to help restart monitoring.</string>
+    <string name="wifi_vpn_recovery_first">Allow precise location when you save. Then reopen this dialog to set up optional background recovery.</string>
+    <string name="wifi_vpn_recovery_explanation">For optional recovery, select “Allow all the time” under Permissions → Location and keep precise location on. SimpleXray can then read Wi-Fi names in the background to resume monitoring after a reboot, app update, or Quick Settings tile refresh.</string>
+    <string name="wifi_vpn_recovery_granted">Background location is allowed. SimpleXray can try to resume Wi-Fi monitoring when Android permits.</string>
+    <string name="wifi_vpn_recent_events">Recent monitor events</string>
+    <string name="wifi_vpn_hide_events">Hide monitor events</string>
+    <string name="wifi_vpn_no_events">No monitor events recorded yet.</string>
     <string name="wifi_vpn_core_only">Turn on the VPN interface to use trusted Wi-Fi automation.</string>
     <string name="wifi_vpn_location_permission">Allow precise location so SimpleXray can read the Wi-Fi name.</string>
     <string name="wifi_vpn_location_disabled">Turn on system location to read the Wi-Fi name, then try saving again.</string>
