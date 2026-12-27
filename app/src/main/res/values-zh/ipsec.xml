@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ipsec_action_failed">IKEv2 操作失败，请检查 VPN 授权、服务器地址、客户端标识符和密钥。</string>
+    <string name="ipsec_denied">已取消 VPN 授权。如需使用 IKEv2，请重新配置。</string>
+    <string name="mode_change_failed">模式切换失败，请检查当前连接和系统中的始终开启 VPN 设置。</string>
+</resources>

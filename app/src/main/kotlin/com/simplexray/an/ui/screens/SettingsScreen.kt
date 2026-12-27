@@ -75,7 +75,9 @@ fun SettingsScreen(
     val isCheckingForUpdates by mainViewModel.isCheckingForUpdates.collectAsStateWithLifecycle()
     val newVersionTag by mainViewModel.newVersionAvailable.collectAsStateWithLifecycle()
 
-    val vpnDisabled = settingsState.switches.disableVpn
+    val ipsecMode by mainViewModel.ipsecMode.collectAsStateWithLifecycle()
+    val switchingMode by mainViewModel.switchingMode.collectAsStateWithLifecycle()
+    val vpnDisabled = !ipsecMode && settingsState.switches.disableVpn
 
     var showGeoipDeleteDialog by remember { mutableStateOf(false) }
     var showGeositeDeleteDialog by remember { mutableStateOf(false) }
@@ -249,6 +251,8 @@ fun SettingsScreen(
             .verticalScroll(scrollState)
             .padding(10.dp)
     ) {
+        ModeSettings(mainViewModel, ipsecMode, switchingMode)
+
         PreferenceCategoryTitle(stringResource(R.string.general))
 
         ListItem(
@@ -330,270 +334,276 @@ fun SettingsScreen(
 
         PreferenceCategoryTitle(stringResource(R.string.vpn_interface))
 
-        TrustedWifiSettings(vpnDisabled = vpnDisabled)
-
-        ListItem(
-            modifier = Modifier.clickable {
-                mainViewModel.navigateToAppList()
-            },
-            headlineContent = { Text(stringResource(R.string.apps_title)) },
-            supportingContent = { Text(stringResource(R.string.apps_summary)) },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null
-                )
-            }
+        TrustedWifiSettings(
+            vpnDisabled = vpnDisabled,
+            ipsecMode = ipsecMode,
+            switchingMode = switchingMode
         )
 
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.disable_vpn_title)) },
-            supportingContent = { Text(stringResource(R.string.disable_vpn_summary)) },
-            trailingContent = {
-                Switch(
-                    checked = settingsState.switches.disableVpn,
-                    onCheckedChange = {
-                        mainViewModel.setDisableVpnEnabled(it)
-                    }
-                )
-            }
-        )
+        if (!ipsecMode) {
+            ListItem(
+                modifier = Modifier.clickable {
+                    mainViewModel.navigateToAppList()
+                },
+                headlineContent = { Text(stringResource(R.string.apps_title)) },
+                supportingContent = { Text(stringResource(R.string.apps_summary)) },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null
+                    )
+                }
+            )
 
-        EditableListItemWithBottomSheet(
-            headline = stringResource(R.string.socks_address),
-            currentValue = settingsState.socksAddress.value,
-            onValueConfirmed = { newValue -> mainViewModel.updateSocksAddress(newValue) },
-            label = stringResource(R.string.socks_address),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = !settingsState.socksAddress.isValid,
-            errorMessage = settingsState.socksAddress.error,
-            enabled = !vpnDisabled,
-            sheetState = sheetState,
-            scope = scope
-        )
-
-        EditableListItemWithBottomSheet(
-            headline = stringResource(R.string.socks_port),
-            currentValue = settingsState.socksPort.value,
-            onValueConfirmed = { newValue -> mainViewModel.updateSocksPort(newValue) },
-            label = stringResource(R.string.socks_port),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = !settingsState.socksPort.isValid,
-            errorMessage = settingsState.socksPort.error,
-            enabled = !vpnDisabled,
-            sheetState = sheetState,
-            scope = scope
-        )
-
-        EditableListItemWithBottomSheet(
-            headline = stringResource(R.string.socks_user),
-            currentValue = settingsState.socksUser.value,
-            onValueConfirmed = { newValue -> mainViewModel.updateSocksUser(newValue) },
-            label = stringResource(R.string.socks_user),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-            isError = !settingsState.socksUser.isValid,
-            errorMessage = settingsState.socksUser.error,
-            enabled = !vpnDisabled,
-            sheetState = sheetState,
-            scope = scope
-        )
-
-        EditableListItemWithBottomSheet(
-            headline = stringResource(R.string.socks_pass),
-            currentValue = settingsState.socksPass.value,
-            onValueConfirmed = { newValue -> mainViewModel.updateSocksPass(newValue) },
-            label = stringResource(R.string.socks_pass),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            isError = !settingsState.socksPass.isValid,
-            errorMessage = settingsState.socksPass.error,
-            enabled = !vpnDisabled,
-            sheetState = sheetState,
-            scope = scope
-        )
-
-        EditableListItemWithBottomSheet(
-            headline = stringResource(R.string.dns_ipv4),
-            currentValue = settingsState.dnsIpv4.value,
-            onValueConfirmed = { newValue -> mainViewModel.updateDnsIpv4(newValue) },
-            label = stringResource(R.string.dns_ipv4),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = !settingsState.dnsIpv4.isValid,
-            errorMessage = settingsState.dnsIpv4.error,
-            enabled = !vpnDisabled,
-            sheetState = sheetState,
-            scope = scope
-        )
-
-        EditableListItemWithBottomSheet(
-            headline = stringResource(R.string.dns_ipv6),
-            currentValue = settingsState.dnsIpv6.value,
-            onValueConfirmed = { newValue -> mainViewModel.updateDnsIpv6(newValue) },
-            label = stringResource(R.string.dns_ipv6),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            isError = !settingsState.dnsIpv6.isValid,
-            errorMessage = settingsState.dnsIpv6.error,
-            enabled = settingsState.switches.ipv6Enabled && !vpnDisabled,
-            sheetState = sheetState,
-            scope = scope
-        )
-
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.ipv6)) },
-            supportingContent = { Text(stringResource(R.string.ipv6_enabled)) },
-            trailingContent = {
-                Switch(
-                    checked = settingsState.switches.ipv6Enabled,
-                    onCheckedChange = {
-                        mainViewModel.setIpv6Enabled(it)
-                    },
-                    enabled = !vpnDisabled
-                )
-            }
-        )
-
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.http_proxy_title)) },
-            supportingContent = { Text(stringResource(R.string.http_proxy_summary)) },
-            trailingContent = {
-                Switch(
-                    checked = settingsState.switches.httpProxyEnabled,
-                    onCheckedChange = {
-                        mainViewModel.setHttpProxyEnabled(it)
-                    },
-                    enabled = !vpnDisabled
-                )
-            }
-        )
-
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.bypass_lan_title)) },
-            supportingContent = { Text(stringResource(R.string.bypass_lan_summary)) },
-            trailingContent = {
-                Switch(
-                    checked = settingsState.switches.bypassLanEnabled,
-                    onCheckedChange = {
-                        mainViewModel.setBypassLanEnabled(it)
-                    },
-                    enabled = !vpnDisabled
-                )
-            }
-        )
-
-        PreferenceCategoryTitle(stringResource(R.string.rule_files_category_title))
-
-        ListItem(
-            headlineContent = { Text("geoip.dat") },
-            supportingContent = { Text(geoipProgress ?: settingsState.info.geoipSummary) },
-            trailingContent = {
-                Row {
-                    if (geoipProgress != null) {
-                        IconButton(onClick = { mainViewModel.cancelDownload("geoip.dat") }) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.cancel),
-                                contentDescription = stringResource(R.string.cancel)
-                            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.disable_vpn_title)) },
+                supportingContent = { Text(stringResource(R.string.disable_vpn_summary)) },
+                trailingContent = {
+                    Switch(
+                        checked = settingsState.switches.disableVpn,
+                        onCheckedChange = {
+                            mainViewModel.setDisableVpnEnabled(it)
                         }
-                    } else {
-                        IconButton(onClick = {
-                            ruleFileUrl = settingsState.info.geoipUrl
-                            editingRuleFile = "geoip.dat"
-                            scope.launch { sheetState.show() }
-                        }) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.cloud_download),
-                                contentDescription = stringResource(R.string.rule_file_update_url)
-                            )
-                        }
-                        if (!settingsState.files.isGeoipCustom) {
-                            IconButton(onClick = { geoipFilePickerLauncher.launch(arrayOf("*/*")) }) {
+                    )
+                }
+            )
+
+            EditableListItemWithBottomSheet(
+                headline = stringResource(R.string.socks_address),
+                currentValue = settingsState.socksAddress.value,
+                onValueConfirmed = { newValue -> mainViewModel.updateSocksAddress(newValue) },
+                label = stringResource(R.string.socks_address),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = !settingsState.socksAddress.isValid,
+                errorMessage = settingsState.socksAddress.error,
+                enabled = !vpnDisabled,
+                sheetState = sheetState,
+                scope = scope
+            )
+
+            EditableListItemWithBottomSheet(
+                headline = stringResource(R.string.socks_port),
+                currentValue = settingsState.socksPort.value,
+                onValueConfirmed = { newValue -> mainViewModel.updateSocksPort(newValue) },
+                label = stringResource(R.string.socks_port),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = !settingsState.socksPort.isValid,
+                errorMessage = settingsState.socksPort.error,
+                enabled = !vpnDisabled,
+                sheetState = sheetState,
+                scope = scope
+            )
+
+            EditableListItemWithBottomSheet(
+                headline = stringResource(R.string.socks_user),
+                currentValue = settingsState.socksUser.value,
+                onValueConfirmed = { newValue -> mainViewModel.updateSocksUser(newValue) },
+                label = stringResource(R.string.socks_user),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                isError = !settingsState.socksUser.isValid,
+                errorMessage = settingsState.socksUser.error,
+                enabled = !vpnDisabled,
+                sheetState = sheetState,
+                scope = scope
+            )
+
+            EditableListItemWithBottomSheet(
+                headline = stringResource(R.string.socks_pass),
+                currentValue = settingsState.socksPass.value,
+                onValueConfirmed = { newValue -> mainViewModel.updateSocksPass(newValue) },
+                label = stringResource(R.string.socks_pass),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                isError = !settingsState.socksPass.isValid,
+                errorMessage = settingsState.socksPass.error,
+                enabled = !vpnDisabled,
+                sheetState = sheetState,
+                scope = scope
+            )
+
+            EditableListItemWithBottomSheet(
+                headline = stringResource(R.string.dns_ipv4),
+                currentValue = settingsState.dnsIpv4.value,
+                onValueConfirmed = { newValue -> mainViewModel.updateDnsIpv4(newValue) },
+                label = stringResource(R.string.dns_ipv4),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = !settingsState.dnsIpv4.isValid,
+                errorMessage = settingsState.dnsIpv4.error,
+                enabled = !vpnDisabled,
+                sheetState = sheetState,
+                scope = scope
+            )
+
+            EditableListItemWithBottomSheet(
+                headline = stringResource(R.string.dns_ipv6),
+                currentValue = settingsState.dnsIpv6.value,
+                onValueConfirmed = { newValue -> mainViewModel.updateDnsIpv6(newValue) },
+                label = stringResource(R.string.dns_ipv6),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                isError = !settingsState.dnsIpv6.isValid,
+                errorMessage = settingsState.dnsIpv6.error,
+                enabled = settingsState.switches.ipv6Enabled && !vpnDisabled,
+                sheetState = sheetState,
+                scope = scope
+            )
+
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.ipv6)) },
+                supportingContent = { Text(stringResource(R.string.ipv6_enabled)) },
+                trailingContent = {
+                    Switch(
+                        checked = settingsState.switches.ipv6Enabled,
+                        onCheckedChange = {
+                            mainViewModel.setIpv6Enabled(it)
+                        },
+                        enabled = !vpnDisabled
+                    )
+                }
+            )
+
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.http_proxy_title)) },
+                supportingContent = { Text(stringResource(R.string.http_proxy_summary)) },
+                trailingContent = {
+                    Switch(
+                        checked = settingsState.switches.httpProxyEnabled,
+                        onCheckedChange = {
+                            mainViewModel.setHttpProxyEnabled(it)
+                        },
+                        enabled = !vpnDisabled
+                    )
+                }
+            )
+
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.bypass_lan_title)) },
+                supportingContent = { Text(stringResource(R.string.bypass_lan_summary)) },
+                trailingContent = {
+                    Switch(
+                        checked = settingsState.switches.bypassLanEnabled,
+                        onCheckedChange = {
+                            mainViewModel.setBypassLanEnabled(it)
+                        },
+                        enabled = !vpnDisabled
+                    )
+                }
+            )
+
+            PreferenceCategoryTitle(stringResource(R.string.rule_files_category_title))
+
+            ListItem(
+                headlineContent = { Text("geoip.dat") },
+                supportingContent = { Text(geoipProgress ?: settingsState.info.geoipSummary) },
+                trailingContent = {
+                    Row {
+                        if (geoipProgress != null) {
+                            IconButton(onClick = { mainViewModel.cancelDownload("geoip.dat") }) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.place_item),
-                                    contentDescription = stringResource(R.string.import_file)
+                                    painter = painterResource(id = R.drawable.cancel),
+                                    contentDescription = stringResource(R.string.cancel)
                                 )
                             }
                         } else {
-                            IconButton(onClick = { showGeoipDeleteDialog = true }) {
+                            IconButton(onClick = {
+                                ruleFileUrl = settingsState.info.geoipUrl
+                                editingRuleFile = "geoip.dat"
+                                scope.launch { sheetState.show() }
+                            }) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.delete),
-                                    contentDescription = stringResource(R.string.reset_file)
+                                    painter = painterResource(id = R.drawable.cloud_download),
+                                    contentDescription = stringResource(R.string.rule_file_update_url)
                                 )
+                            }
+                            if (!settingsState.files.isGeoipCustom) {
+                                IconButton(onClick = { geoipFilePickerLauncher.launch(arrayOf("*/*")) }) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.place_item),
+                                        contentDescription = stringResource(R.string.import_file)
+                                    )
+                                }
+                            } else {
+                                IconButton(onClick = { showGeoipDeleteDialog = true }) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.delete),
+                                        contentDescription = stringResource(R.string.reset_file)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            },
-            modifier = Modifier
-        )
+                },
+                modifier = Modifier
+            )
 
-        ListItem(
-            headlineContent = { Text("geosite.dat") },
-            supportingContent = { Text(geositeProgress ?: settingsState.info.geositeSummary) },
-            trailingContent = {
-                Row {
-                    if (geositeProgress != null) {
-                        IconButton(onClick = { mainViewModel.cancelDownload("geosite.dat") }) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.cancel),
-                                contentDescription = stringResource(R.string.cancel)
-                            )
-                        }
-                    } else {
-                        IconButton(onClick = {
-                            ruleFileUrl = settingsState.info.geositeUrl
-                            editingRuleFile = "geosite.dat"
-                            scope.launch { sheetState.show() }
-                        }) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.cloud_download),
-                                contentDescription = stringResource(R.string.rule_file_update_url)
-                            )
-                        }
-                        if (!settingsState.files.isGeositeCustom) {
-                            IconButton(onClick = { geositeFilePickerLauncher.launch(arrayOf("*/*")) }) {
+            ListItem(
+                headlineContent = { Text("geosite.dat") },
+                supportingContent = { Text(geositeProgress ?: settingsState.info.geositeSummary) },
+                trailingContent = {
+                    Row {
+                        if (geositeProgress != null) {
+                            IconButton(onClick = { mainViewModel.cancelDownload("geosite.dat") }) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.place_item),
-                                    contentDescription = stringResource(R.string.import_file)
+                                    painter = painterResource(id = R.drawable.cancel),
+                                    contentDescription = stringResource(R.string.cancel)
                                 )
                             }
                         } else {
-                            IconButton(onClick = { showGeositeDeleteDialog = true }) {
+                            IconButton(onClick = {
+                                ruleFileUrl = settingsState.info.geositeUrl
+                                editingRuleFile = "geosite.dat"
+                                scope.launch { sheetState.show() }
+                            }) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.delete),
-                                    contentDescription = stringResource(R.string.reset_file)
+                                    painter = painterResource(id = R.drawable.cloud_download),
+                                    contentDescription = stringResource(R.string.rule_file_update_url)
                                 )
+                            }
+                            if (!settingsState.files.isGeositeCustom) {
+                                IconButton(onClick = { geositeFilePickerLauncher.launch(arrayOf("*/*")) }) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.place_item),
+                                        contentDescription = stringResource(R.string.import_file)
+                                    )
+                                }
+                            } else {
+                                IconButton(onClick = { showGeositeDeleteDialog = true }) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.delete),
+                                        contentDescription = stringResource(R.string.reset_file)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            },
-            modifier = Modifier
-        )
+                },
+                modifier = Modifier
+            )
 
-        PreferenceCategoryTitle(stringResource(R.string.connectivity_test))
+            PreferenceCategoryTitle(stringResource(R.string.connectivity_test))
 
-        EditableListItemWithBottomSheet(
-            headline = stringResource(R.string.connectivity_test_target),
-            currentValue = settingsState.connectivityTestTarget.value,
-            onValueConfirmed = { newValue -> mainViewModel.updateConnectivityTestTarget(newValue) },
-            label = stringResource(R.string.connectivity_test_target),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            isError = !settingsState.connectivityTestTarget.isValid,
-            errorMessage = settingsState.connectivityTestTarget.error,
-            sheetState = sheetState,
-            scope = scope
-        )
+            EditableListItemWithBottomSheet(
+                headline = stringResource(R.string.connectivity_test_target),
+                currentValue = settingsState.connectivityTestTarget.value,
+                onValueConfirmed = { newValue -> mainViewModel.updateConnectivityTestTarget(newValue) },
+                label = stringResource(R.string.connectivity_test_target),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                isError = !settingsState.connectivityTestTarget.isValid,
+                errorMessage = settingsState.connectivityTestTarget.error,
+                sheetState = sheetState,
+                scope = scope
+            )
 
-        EditableListItemWithBottomSheet(
-            headline = stringResource(R.string.connectivity_test_timeout),
-            currentValue = settingsState.connectivityTestTimeout.value,
-            onValueConfirmed = { newValue -> mainViewModel.updateConnectivityTestTimeout(newValue) },
-            label = stringResource(R.string.connectivity_test_timeout),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = !settingsState.connectivityTestTimeout.isValid,
-            errorMessage = settingsState.connectivityTestTimeout.error,
-            sheetState = sheetState,
-            scope = scope
-        )
+            EditableListItemWithBottomSheet(
+                headline = stringResource(R.string.connectivity_test_timeout),
+                currentValue = settingsState.connectivityTestTimeout.value,
+                onValueConfirmed = { newValue -> mainViewModel.updateConnectivityTestTimeout(newValue) },
+                label = stringResource(R.string.connectivity_test_timeout),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = !settingsState.connectivityTestTimeout.isValid,
+                errorMessage = settingsState.connectivityTestTimeout.error,
+                sheetState = sheetState,
+                scope = scope
+            )
+        }
 
         PreferenceCategoryTitle(stringResource(R.string.about))
 
@@ -628,10 +638,12 @@ fun SettingsScreen(
             }
         )
 
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.kernel)) },
-            supportingContent = { Text(settingsState.info.kernelVersion) }
-        )
+        if (!ipsecMode) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.kernel)) },
+                supportingContent = { Text(settingsState.info.kernelVersion) }
+            )
+        }
 
         ListItem(
             modifier = Modifier.clickable {

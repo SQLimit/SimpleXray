@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ipsec_action_failed">Could not complete the IKEv2 request. Check VPN permission, the address, the client ID and the key.</string>
+    <string name="ipsec_denied">VPN permission was cancelled. Set up IKEv2 again to use it.</string>
+    <string name="mode_change_failed">Could not switch modes. Check the connection and the Android always-on VPN setting.</string>
+</resources>

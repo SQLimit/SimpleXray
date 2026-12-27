@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -26,6 +28,7 @@ import com.simplexray.an.common.ThemeMode
 import com.simplexray.an.data.source.FileManager
 import com.simplexray.an.prefs.Preferences
 import com.simplexray.an.prefs.WifiVpnSettings
+import com.simplexray.an.service.NativeIpsec
 import com.simplexray.an.service.TProxyService
 import com.simplexray.an.service.WifiVpnMonitorService
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +67,7 @@ private const val TAG = "MainViewModel"
 sealed class MainViewUiEvent {
     data class ShowSnackbar(val message: String) : MainViewUiEvent()
     data class ShareLauncher(val intent: Intent) : MainViewUiEvent()
+    data class PrepareXray(val resume: Boolean) : MainViewUiEvent()
     data class StartService(val intent: Intent) : MainViewUiEvent()
     data object RefreshConfigList : MainViewUiEvent()
     data class Navigate(val route: String) : MainViewUiEvent()
@@ -148,8 +153,199 @@ class MainViewModel(application: Application) :
     private val _newVersionAvailable = MutableStateFlow<String?>(null)
     val newVersionAvailable: StateFlow<String?> = _newVersionAvailable.asStateFlow()
 
+    private var profile = NativeIpsec.settings(application)
+    private var awaitingConsent: NativeIpsec.Settings? = null
+    private val _ipsecMode = MutableStateFlow(profile.selected)
+    private val _ipsecConfigured = MutableStateFlow(profile.configured)
+    private val _ipsecState = MutableStateFlow(NativeIpsec.State.IDLE)
+    val ipsecMode = _ipsecMode.asStateFlow()
+    val ipsecConfigured = _ipsecConfigured.asStateFlow()
+    val ipsecState = _ipsecState.asStateFlow()
+    val switchingMode = NativeIpsec.changes
+    val ipsecSupported = NativeIpsec.supported(application)
+    val ipsecServer get() = profile.server
+    val ipsecIdentity get() = profile.identity
+
+    private fun notifyMode(message: Int) {
+        _uiEvent.trySend(MainViewUiEvent.ShowSnackbar(application.getString(message)))
+    }
+
+    private fun persistProfile(value: NativeIpsec.Settings) {
+        NativeIpsec.save(application, value)
+        profile = value
+        _ipsecMode.value = value.selected
+        _ipsecConfigured.value = value.configured
+    }
+
+    fun refreshIpsecState() {
+        if (!ipsecMode.value) return
+        val state = NativeIpsec.state(application)
+        _ipsecState.value = state
+        _isServiceEnabled.value = state.active
+    }
+
+    fun toggleIpsec() {
+        if (!ipsecMode.value || NativeIpsec.switching) return
+        try {
+            NativeIpsec.setRunning(application, !NativeIpsec.state(application).active)
+            WifiVpnMonitorService.manualChange()
+        } catch (_: RuntimeException) {
+            notifyMode(R.string.ipsec_action_failed)
+        }
+        refreshIpsecState()
+    }
+
+    fun requestIpsec(server: String, identity: String, psk: String, consent: (Intent) -> Unit) {
+        if (!ipsecSupported || !NativeIpsec.beginChange()) return
+        try {
+            if (profile.selected) check(!NativeIpsec.state(application).active)
+            val next = NativeIpsec.Settings(profile.selected, server, identity)
+            val request = NativeIpsec.provision(application, next, psk)
+            // Provision replaces Android's one profile per package, even before consent.
+            // Never authorize automated starts against the previous metadata.
+            if (profile.configured) persistProfile(NativeIpsec.Settings(profile.selected))
+            awaitingConsent = next
+            if (request != null) consent(request) else completeIpsecConsent(true)
+        } catch (_: Exception) {
+            awaitingConsent = null
+            finishModeChange(false)
+            notifyMode(R.string.ipsec_action_failed)
+        }
+    }
+
+    fun completeIpsecConsent(approved: Boolean) {
+        val next = awaitingConsent ?: return
+        awaitingConsent = null
+        if (!approved) {
+            runCatching { NativeIpsec.forget(application) }
+            finishModeChange(false)
+            notifyMode(R.string.ipsec_denied)
+            return
+        }
+        try {
+            persistProfile(next)
+        } catch (_: Exception) {
+            finishModeChange(false)
+            notifyMode(R.string.ipsec_action_failed)
+            return
+        }
+        applyMode(true)
+    }
+
+    fun forgetIpsec() {
+        if (profile.selected || !profile.configured || !NativeIpsec.beginChange()) return
+        try {
+            NativeIpsec.forget(application)
+            persistProfile(NativeIpsec.Settings())
+        } catch (_: Exception) {
+            notifyMode(R.string.ipsec_action_failed)
+        } finally {
+            finishModeChange(false)
+        }
+    }
+
+    fun switchMode(ipsec: Boolean) {
+        if (ipsec == profile.selected || !NativeIpsec.beginChange()) return
+        applyMode(ipsec)
+    }
+
+    private fun xrayRunning() = isServiceRunning(application, TProxyService::class.java)
+
+    private suspend fun stopPreviousMode() {
+        if (profile.selected) {
+            NativeIpsec.setRunning(application, false)
+        } else {
+            val stop = Intent(application, TProxyService::class.java).setAction(TProxyService.ACTION_DISCONNECT)
+            check(application.startService(stop) != null)
+        }
+        // Never bring up a second tunnel merely because a stop was dispatched.
+        repeat(50) {
+            delay(100)
+            val stopped = if (profile.selected) {
+                NativeIpsec.state(application) == NativeIpsec.State.IDLE
+            } else !xrayRunning()
+            if (stopped) return
+        }
+        error("VPN stop timed out")
+    }
+
+    private fun applyMode(ipsec: Boolean) {
+        viewModelScope.launch {
+            var changed = false
+            try {
+                if (ipsec) check(ipsecSupported && profile.configured)
+                val previous = if (profile.selected) NativeIpsec.state(application) else null
+                val running = previous?.active ?: xrayRunning()
+                if (!ipsec && running && prefs.selectedConfigPath?.let { File(it).isFile } != true) {
+                    notifyMode(R.string.not_select_config)
+                    return@launch
+                }
+                if (profile.selected != ipsec) {
+                    if (running || previous == NativeIpsec.State.FAILED) stopPreviousMode()
+                    persistProfile(profile.copy(selected = ipsec))
+                }
+                changed = true
+                _coreStatsState.value = CoreStatsState()
+                coreStatsClient?.close()
+                coreStatsClient = null
+                prefs.enable = false
+                val resume = WifiVpnMonitorService.shouldResume(application, running)
+                if (ipsec) {
+                    if (resume) NativeIpsec.setRunning(application, true)
+                } else {
+                    if (resume || (WifiVpnSettings.isEnabled(application) && !prefs.disableVpn)) {
+                        _uiEvent.trySend(MainViewUiEvent.PrepareXray(resume))
+                    }
+                    if (settingsState.value.info.kernelVersion == "N/A") {
+                        viewModelScope.launch(Dispatchers.IO) { loadKernelVersion() }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notifyMode(if (changed) R.string.ipsec_action_failed else R.string.mode_change_failed)
+            } finally {
+                finishModeChange(changed)
+            }
+        }
+    }
+
+    private fun finishModeChange(changed: Boolean) {
+        NativeIpsec.endChange()
+        setControlMenuClickable(true)
+        if (profile.selected) {
+            refreshIpsecState()
+        } else {
+            _ipsecState.value = NativeIpsec.State.IDLE
+            _isServiceEnabled.value = xrayRunning()
+        }
+        if (changed) WifiVpnMonitorService.modeChanged(application) else WifiVpnMonitorService.recheck()
+    }
+
+    // The platform VPN and VpnService can require separate grants. With Wi-Fi automation
+    // enabled, a successful grant must re-evaluate trust instead of forcing a connection.
+    fun prepareXrayAfterSwitch(resume: Boolean, launcher: ActivityResultLauncher<Intent>) {
+        if (ipsecMode.value || NativeIpsec.switching) return
+        if (resume) {
+            startServiceIfStopped(launcher)
+        } else if (WifiVpnSettings.isEnabled(application) && !prefs.disableVpn) {
+            val request = VpnService.prepare(application)
+            if (request != null) launcher.launch(request) else WifiVpnMonitorService.recheck()
+        }
+    }
+
+    override fun onCleared() {
+        if (awaitingConsent != null) {
+            awaitingConsent = null
+            NativeIpsec.endChange()
+            WifiVpnMonitorService.recheck()
+        }
+        super.onCleared()
+    }
+
     private val startReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (ipsecMode.value || NativeIpsec.switching) return
             Log.d(TAG, "Service started")
             setServiceEnabled(true)
             setControlMenuClickable(true)
@@ -158,6 +354,7 @@ class MainViewModel(application: Application) :
 
     private val stopReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (ipsecMode.value || NativeIpsec.switching) return
             Log.d(TAG, "Service stopped")
             setServiceEnabled(false)
             setControlMenuClickable(true)
@@ -172,12 +369,11 @@ class MainViewModel(application: Application) :
 
         setupGlobalSocksAuthenticator()
 
+        if (ipsecMode.value) refreshIpsecState() else _isServiceEnabled.value = xrayRunning()
         viewModelScope.launch(Dispatchers.IO) {
-            _isServiceEnabled.value = isServiceRunning(application, TProxyService::class.java)
-
             extractAssetsIfNeeded()
             updateSettingsState()
-            loadKernelVersion()
+            if (!ipsecMode.value) loadKernelVersion()
             refreshConfigFileList().join()
         }
     }
@@ -326,7 +522,7 @@ class MainViewModel(application: Application) :
     }
 
     suspend fun updateCoreStats() {
-        if (!_isServiceEnabled.value) return
+        if (ipsecMode.value || NativeIpsec.switching || !_isServiceEnabled.value) return
         if (coreStatsClient == null)
             coreStatsClient = CoreStatsClient.create(prefs.apiAddress, prefs.apiPort)
 
@@ -379,7 +575,7 @@ class MainViewModel(application: Application) :
 
     suspend fun deleteConfigFile(file: File, callback: () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (_isServiceEnabled.value && _selectedConfigFile.value != null &&
+            if (!ipsecMode.value && _isServiceEnabled.value && _selectedConfigFile.value != null &&
                 _selectedConfigFile.value == file
             ) {
                 _uiEvent.trySend(MainViewUiEvent.ShowSnackbar(application.getString(R.string.config_in_use)))
@@ -621,7 +817,7 @@ class MainViewModel(application: Application) :
     }
 
     fun startServiceIfStopped(vpnPrepareLauncher: ActivityResultLauncher<Intent>) {
-        if (_isServiceEnabled.value || !_controlMenuClickable.value) return
+        if (ipsecMode.value || NativeIpsec.switching || _isServiceEnabled.value || !_controlMenuClickable.value) return
         // Recheck the native service: it may already be running in another process.
         if (isServiceRunning(application, TProxyService::class.java)) {
             setServiceEnabled(true)
@@ -638,6 +834,7 @@ class MainViewModel(application: Application) :
     }
 
     fun startTProxyService(action: String) {
+        if (ipsecMode.value || NativeIpsec.switching) return
         viewModelScope.launch {
             if (_selectedConfigFile.value == null) {
                 _uiEvent.trySend(MainViewUiEvent.ShowSnackbar(application.getString(R.string.not_select_config)))
@@ -674,6 +871,7 @@ class MainViewModel(application: Application) :
     }
 
     fun stopTProxyService() {
+        if (ipsecMode.value || NativeIpsec.switching) return
         viewModelScope.launch {
             val intent = Intent(
                 application,
@@ -684,6 +882,7 @@ class MainViewModel(application: Application) :
     }
 
     fun prepareAndStartVpn(vpnPrepareLauncher: ActivityResultLauncher<Intent>) {
+        if (ipsecMode.value || NativeIpsec.switching) return
         viewModelScope.launch {
             if (_selectedConfigFile.value == null) {
                 _uiEvent.trySend(MainViewUiEvent.ShowSnackbar(application.getString(R.string.not_select_config)))
@@ -822,14 +1021,25 @@ class MainViewModel(application: Application) :
             val port = if (url.port > 0) url.port else url.defaultPort
             val path = if (url.path.isNullOrEmpty()) "/" else url.path
             val isHttps = url.protocol == "https"
-            val proxy =
-                Proxy(Proxy.Type.SOCKS, InetSocketAddress(prefs.socksAddress, prefs.socksPort))
             val timeout = prefs.connectivityTestTimeout
             val start = System.currentTimeMillis()
             try {
-                Socket(proxy).use { socket ->
+                // Bind both DNS and the probe socket to the system VPN. Never fall back to
+                // a direct connection when a handover happens during the test.
+                val vpn = if (ipsecMode.value) {
+                    val cm = checkNotNull(application.getSystemService(ConnectivityManager::class.java))
+                    val network = checkNotNull(cm.activeNetwork)
+                    check(cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true)
+                    check(NativeIpsec.state(application) == NativeIpsec.State.CONNECTED)
+                    network
+                } else null
+                val probe = vpn?.socketFactory?.createSocket()
+                    ?: Socket(Proxy(Proxy.Type.SOCKS, InetSocketAddress(prefs.socksAddress, prefs.socksPort)))
+                probe.use { socket ->
                     socket.soTimeout = timeout
-                    socket.connect(InetSocketAddress(host, port), timeout)
+                    val address = if (vpn == null) InetSocketAddress(host, port)
+                        else InetSocketAddress(vpn.getByName(host), port)
+                    socket.connect(address, timeout)
                     val (writer, reader) = if (isHttps) {
                         val sslSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                             .createSocket(socket, host, port, true) as javax.net.ssl.SSLSocket
@@ -976,7 +1186,7 @@ class MainViewModel(application: Application) :
             }
 
             val client = OkHttpClient.Builder().apply {
-                if (_isServiceEnabled.value) {
+                if (!ipsecMode.value && _isServiceEnabled.value) {
                     proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", prefs.socksPort)))
                 }
             }.build()
@@ -1096,7 +1306,7 @@ class MainViewModel(application: Application) :
         viewModelScope.launch(Dispatchers.IO) {
             _isCheckingForUpdates.value = true
             val client = OkHttpClient.Builder().apply {
-                if (_isServiceEnabled.value) {
+                if (!ipsecMode.value && _isServiceEnabled.value) {
                     proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", prefs.socksPort)))
                 }
             }.build()

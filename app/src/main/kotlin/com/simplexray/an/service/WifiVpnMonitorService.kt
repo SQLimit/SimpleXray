@@ -42,6 +42,7 @@ class WifiVpnMonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val connectivity by lazy { requireNotNull(getSystemService(ConnectivityManager::class.java)) }
     private val prefs by lazy { Preferences(this) }
+    private val disabled get() = WifiVpnPolicy.vpnDisabled(NativeIpsec.isSelected(this), prefs.disableVpn)
     private val networks = mutableMapOf<Network, WifiIdentity?>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var receiverRegistered = false
@@ -68,7 +69,7 @@ class WifiVpnMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val source = intent?.getStringExtra(EXTRA_SOURCE) ?: "sticky"
-        if (!WifiVpnSettings.isEnabled(this) || prefs.disableVpn) {
+        if (!WifiVpnSettings.isEnabled(this) || disabled) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -231,7 +232,7 @@ class WifiVpnMonitorService : Service() {
     }
 
     private fun desiredVpnState(): Boolean? {
-        if (rules.isEmpty() || prefs.disableVpn) return null
+        if (rules.isEmpty() || disabled) return null
         if (networks.isEmpty()) return true
         if (!canReadWifi(this)) return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return shouldConnect(legacyWifiIdentity())
@@ -251,7 +252,8 @@ class WifiVpnMonitorService : Service() {
     }
 
     private fun reconcileVpn() {
-        if (!WifiVpnSettings.isEnabled(this) || prefs.disableVpn || rules.isEmpty()) return
+        if (NativeIpsec.switching) return
+        if (!WifiVpnSettings.isEnabled(this) || disabled || rules.isEmpty()) return
         val desired = desiredVpnState()
         if (desired == null) {
             if (canReadWifi(this) && networks.size == 1 && policy.refreshUnknown()) {
@@ -262,7 +264,16 @@ class WifiVpnMonitorService : Service() {
             return
         }
         hasEvaluated = true
-        val step = policy.next(desired, isVpnRunning(), SystemClock.elapsedRealtime())
+        val ipsec = NativeIpsec.isSelected(this)
+        val running = if (ipsec) {
+            val state = NativeIpsec.state(this)
+            if (state == NativeIpsec.State.UNAVAILABLE) {
+                WifiMonitorLog.record(this, "IPsec state unavailable")
+                return
+            }
+            state.active
+        } else isVpnRunning()
+        val step = policy.next(desired, running, SystemClock.elapsedRealtime())
         when (step) {
             WifiVpnPolicy.Step.IDLE -> return
             WifiVpnPolicy.Step.WAIT -> {
@@ -277,6 +288,17 @@ class WifiVpnMonitorService : Service() {
         }
 
         val connect = step == WifiVpnPolicy.Step.CONNECT
+        if (ipsec) {
+            try {
+                NativeIpsec.setRunning(this, connect)
+                WifiMonitorLog.record(this, "IPsec request: $step")
+                scheduleReconcile(TRANSITION_CHECK_MS)
+            } catch (_: RuntimeException) {
+                policy.cancelRequest()
+                WifiMonitorLog.record(this, "IPsec request failed. Check the profile and permission")
+            }
+            return
+        }
         val action = if (connect) TProxyService.ACTION_CONNECT_FROM_WIFI else TProxyService.ACTION_DISCONNECT_FROM_WIFI
         val command = Intent(this, TProxyService::class.java).setAction(action)
         try {
@@ -316,6 +338,22 @@ class WifiVpnMonitorService : Service() {
         private var nextTileAttempt = 0L
         private var holdManualUntil = 0L
 
+        private fun vpnDisabled(context: Context) =
+            WifiVpnPolicy.vpnDisabled(NativeIpsec.isSelected(context), Preferences(context).disableVpn)
+
+        internal fun shouldResume(context: Context, wasRunning: Boolean) =
+            WifiVpnPolicy.shouldResume(wasRunning, WifiVpnSettings.isEnabled(context), vpnDisabled(context))
+
+        internal fun modeChanged(context: Context) {
+            holdManualUntil = 0L
+            current?.get()?.policy?.modeChanged()
+            sync(context)
+        }
+
+        internal fun recheck() {
+            current?.get()?.scheduleReconcile()
+        }
+
         internal fun manualChange() {
             val monitor = current?.get()
             if (monitor != null) {
@@ -340,7 +378,7 @@ class WifiVpnMonitorService : Service() {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
                     PackageManager.PERMISSION_GRANTED
             val action = WifiVpnPolicy.recovery(
-                WifiVpnSettings.isEnabled(context), Preferences(context).disableVpn,
+                WifiVpnSettings.isEnabled(context), vpnDisabled(context),
                 monitor != null, canReadWifi(context), background
             )
             when (action) {
@@ -359,7 +397,7 @@ class WifiVpnMonitorService : Service() {
         }
 
         fun sync(context: Context): Boolean {
-            if (!WifiVpnSettings.isEnabled(context) || Preferences(context).disableVpn) {
+            if (!WifiVpnSettings.isEnabled(context) || vpnDisabled(context)) {
                 startingUntil = 0L
                 holdManualUntil = 0L
                 context.stopService(Intent(context, WifiVpnMonitorService::class.java))
