@@ -25,4 +25,5 @@
     <string name="mode_identity_help">Enter the client ID that the server expects for this device.</string>
     <string name="mode_psk">Pre-shared key (PSK)</string>
     <string name="mode_save_select">Save and select</string>
+    <string name="mode_automation_note">Turn off Android Always-on VPN to switch modes or disconnect on trusted Wi-Fi. Traffic may go directly over the network during a switch.</string>
 </resources>

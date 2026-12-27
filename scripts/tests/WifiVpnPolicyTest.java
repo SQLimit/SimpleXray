@@ -23,13 +23,14 @@ public final class WifiVpnPolicyTest {
         check(WifiVpnPolicy.vpnDisabled(true, true), false);
         for (boolean automatic : new boolean[] {false, true}) {
             for (boolean coreOnly : new boolean[] {false, true}) {
-                check(WifiVpnPolicy.shouldResume(false, automatic, coreOnly), false);
+                for (boolean ready : new boolean[] {false, true}) {
+                    check(WifiVpnPolicy.shouldResume(false, automatic, coreOnly, ready), false);
+                    // Resume a live connection unless the new monitor can determine trust.
+                    boolean monitorInControl = automatic && !coreOnly && ready;
+                    check(WifiVpnPolicy.shouldResume(true, automatic, coreOnly, ready), !monitorInControl);
+                }
             }
         }
-        check(WifiVpnPolicy.shouldResume(true, false, false), true);
-        check(WifiVpnPolicy.shouldResume(true, false, true), true);
-        check(WifiVpnPolicy.shouldResume(true, true, false), false);
-        check(WifiVpnPolicy.shouldResume(true, true, true), true);
 
         for (int mask = 0; mask < 32; mask++) {
             boolean enabled = (mask & 1) != 0;

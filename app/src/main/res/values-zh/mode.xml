@@ -23,4 +23,5 @@
     <string name="mode_identity_help">填写服务器为这台设备指定的客户端身份。</string>
     <string name="mode_psk">预共享密钥（PSK）</string>
     <string name="mode_save_select">保存并选用</string>
+    <string name="mode_automation_note">使用模式切换或受信任 Wi-Fi 时，请关闭系统的「始终开启 VPN」。切换期间，流量可能短暂直连。</string>
 </resources>

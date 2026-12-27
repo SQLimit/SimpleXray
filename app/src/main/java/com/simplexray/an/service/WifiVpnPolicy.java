@@ -9,8 +9,9 @@ final class WifiVpnPolicy {
     }
 
     // When automation manages the new VPN, let it evaluate the current network first.
-    static boolean shouldResume(boolean wasRunning, boolean automationEnabled, boolean targetDisabled) {
-        return wasRunning && (!automationEnabled || targetDisabled);
+    static boolean shouldResume(boolean wasRunning, boolean automationEnabled, boolean targetDisabled,
+                                boolean monitorReady) {
+        return wasRunning && (!automationEnabled || targetDisabled || !monitorReady);
     }
 
     static Recovery recovery(boolean enabled, boolean vpnDisabled, boolean monitoring,

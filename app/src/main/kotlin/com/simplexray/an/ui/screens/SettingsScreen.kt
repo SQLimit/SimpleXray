@@ -577,33 +577,33 @@ fun SettingsScreen(
                 },
                 modifier = Modifier
             )
-
-            PreferenceCategoryTitle(stringResource(R.string.connectivity_test))
-
-            EditableListItemWithBottomSheet(
-                headline = stringResource(R.string.connectivity_test_target),
-                currentValue = settingsState.connectivityTestTarget.value,
-                onValueConfirmed = { newValue -> mainViewModel.updateConnectivityTestTarget(newValue) },
-                label = stringResource(R.string.connectivity_test_target),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                isError = !settingsState.connectivityTestTarget.isValid,
-                errorMessage = settingsState.connectivityTestTarget.error,
-                sheetState = sheetState,
-                scope = scope
-            )
-
-            EditableListItemWithBottomSheet(
-                headline = stringResource(R.string.connectivity_test_timeout),
-                currentValue = settingsState.connectivityTestTimeout.value,
-                onValueConfirmed = { newValue -> mainViewModel.updateConnectivityTestTimeout(newValue) },
-                label = stringResource(R.string.connectivity_test_timeout),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                isError = !settingsState.connectivityTestTimeout.isValid,
-                errorMessage = settingsState.connectivityTestTimeout.error,
-                sheetState = sheetState,
-                scope = scope
-            )
         }
+
+        PreferenceCategoryTitle(stringResource(R.string.connectivity_test))
+
+        EditableListItemWithBottomSheet(
+            headline = stringResource(R.string.connectivity_test_target),
+            currentValue = settingsState.connectivityTestTarget.value,
+            onValueConfirmed = { newValue -> mainViewModel.updateConnectivityTestTarget(newValue) },
+            label = stringResource(R.string.connectivity_test_target),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            isError = !settingsState.connectivityTestTarget.isValid,
+            errorMessage = settingsState.connectivityTestTarget.error,
+            sheetState = sheetState,
+            scope = scope
+        )
+
+        EditableListItemWithBottomSheet(
+            headline = stringResource(R.string.connectivity_test_timeout),
+            currentValue = settingsState.connectivityTestTimeout.value,
+            onValueConfirmed = { newValue -> mainViewModel.updateConnectivityTestTimeout(newValue) },
+            label = stringResource(R.string.connectivity_test_timeout),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = !settingsState.connectivityTestTimeout.isValid,
+            errorMessage = settingsState.connectivityTestTimeout.error,
+            sheetState = sheetState,
+            scope = scope
+        )
 
         PreferenceCategoryTitle(stringResource(R.string.about))
 

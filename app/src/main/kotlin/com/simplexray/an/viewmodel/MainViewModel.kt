@@ -198,7 +198,11 @@ class MainViewModel(application: Application) :
     fun requestIpsec(server: String, identity: String, psk: String, consent: (Intent) -> Unit) {
         if (!ipsecSupported || !NativeIpsec.beginChange()) return
         try {
-            if (profile.selected) check(!NativeIpsec.state(application).active)
+            if (profile.selected) {
+                val current = NativeIpsec.state(application)
+                check(!current.active && current != NativeIpsec.State.UNAVAILABLE)
+                if (current == NativeIpsec.State.FAILED) NativeIpsec.setRunning(application, false)
+            }
             val next = NativeIpsec.Settings(profile.selected, server, identity)
             val request = NativeIpsec.provision(application, next, psk)
             // Provision replaces Android's one profile per package, even before consent.
@@ -233,7 +237,7 @@ class MainViewModel(application: Application) :
     }
 
     fun forgetIpsec() {
-        if (profile.selected || !profile.configured || !NativeIpsec.beginChange()) return
+        if (profile.selected || !profile.configured || xrayRunning() || !NativeIpsec.beginChange()) return
         try {
             NativeIpsec.forget(application)
             persistProfile(NativeIpsec.Settings())
@@ -272,9 +276,11 @@ class MainViewModel(application: Application) :
     private fun applyMode(ipsec: Boolean) {
         viewModelScope.launch {
             var changed = false
+            var prepareXray: Boolean? = null
             try {
                 if (ipsec) check(ipsecSupported && profile.configured)
                 val previous = if (profile.selected) NativeIpsec.state(application) else null
+                check(previous != NativeIpsec.State.UNAVAILABLE || !ipsecSupported)
                 val running = previous?.active ?: xrayRunning()
                 if (!ipsec && running && prefs.selectedConfigPath?.let { File(it).isFile } != true) {
                     notifyMode(R.string.not_select_config)
@@ -289,12 +295,14 @@ class MainViewModel(application: Application) :
                 coreStatsClient?.close()
                 coreStatsClient = null
                 prefs.enable = false
-                val resume = WifiVpnMonitorService.shouldResume(application, running)
+                val ready = WifiVpnMonitorService.modeChanged(application)
+                if (!ready) notifyMode(R.string.wifi_vpn_monitor_failed)
+                val resume = WifiVpnMonitorService.shouldResume(application, running, ready)
                 if (ipsec) {
                     if (resume) NativeIpsec.setRunning(application, true)
                 } else {
                     if (resume || (WifiVpnSettings.isEnabled(application) && !prefs.disableVpn)) {
-                        _uiEvent.trySend(MainViewUiEvent.PrepareXray(resume))
+                        prepareXray = resume
                     }
                     if (settingsState.value.info.kernelVersion == "N/A") {
                         viewModelScope.launch(Dispatchers.IO) { loadKernelVersion() }
@@ -307,6 +315,8 @@ class MainViewModel(application: Application) :
             } finally {
                 finishModeChange(changed)
             }
+            // Dispatch only after the switch lock has been released.
+            prepareXray?.let { _uiEvent.trySend(MainViewUiEvent.PrepareXray(it)) }
         }
     }
 
@@ -319,7 +329,7 @@ class MainViewModel(application: Application) :
             _ipsecState.value = NativeIpsec.State.IDLE
             _isServiceEnabled.value = xrayRunning()
         }
-        if (changed) WifiVpnMonitorService.modeChanged(application) else WifiVpnMonitorService.recheck()
+        if (!changed) WifiVpnMonitorService.recheck()
     }
 
     // The platform VPN and VpnService can require separate grants. With Wi-Fi automation

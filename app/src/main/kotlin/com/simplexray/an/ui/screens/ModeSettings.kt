@@ -116,6 +116,13 @@ internal fun ModeSettings(
             }
         }
 
+        if (supported && (ipsecMode || configured)) {
+            Text(
+                text = stringResource(R.string.mode_automation_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         if (supported && configured && !switchingMode) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
