@@ -165,6 +165,12 @@ class MainViewModel(application: Application) :
     val ipsecSupported = NativeIpsec.supported(application)
     val ipsecServer get() = profile.server
     val ipsecIdentity get() = profile.identity
+    // Default on in the editor. An existing system profile cannot be rewritten
+    // without the user entering the PSK again.
+    val ipsecSingleDevice get() = profile.singleDevice ?: (
+        !profile.configured || NativeIpsec.supportsSingleDevice(profile.server, profile.identity)
+    )
+    val ipsecNeedsResave get() = profile.configured && profile.singleDevice == null && ipsecSingleDevice
 
     private fun notifyMode(message: Int) {
         _uiEvent.trySend(MainViewUiEvent.ShowSnackbar(application.getString(message)))
@@ -195,7 +201,13 @@ class MainViewModel(application: Application) :
         refreshIpsecState()
     }
 
-    fun requestIpsec(server: String, identity: String, psk: String, consent: (Intent) -> Unit) {
+    fun requestIpsec(
+        server: String,
+        identity: String,
+        psk: String,
+        singleDevice: Boolean,
+        consent: (Intent) -> Unit
+    ) {
         if (!ipsecSupported || !NativeIpsec.beginChange()) return
         try {
             if (profile.selected) {
@@ -203,7 +215,7 @@ class MainViewModel(application: Application) :
                 check(!current.active && current != NativeIpsec.State.UNAVAILABLE)
                 if (current == NativeIpsec.State.FAILED) NativeIpsec.setRunning(application, false)
             }
-            val next = NativeIpsec.Settings(profile.selected, server, identity)
+            val next = NativeIpsec.Settings(profile.selected, server, identity, singleDevice)
             val request = NativeIpsec.provision(application, next, psk)
             // Provision replaces Android's one profile per package, even before consent.
             // Never authorize automated starts against the previous metadata.

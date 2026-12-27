@@ -6,7 +6,16 @@ import android.content.pm.PackageManager
 import android.net.Ikev2VpnProfile
 import android.net.VpnManager
 import android.net.VpnProfileState
+import android.net.ipsec.ike.ChildSaProposal
+import android.net.ipsec.ike.IkeFqdnIdentification
+import android.net.ipsec.ike.IkeRfc822AddrIdentification
+import android.net.ipsec.ike.IkeSaProposal
+import android.net.ipsec.ike.IkeSessionParams
+import android.net.ipsec.ike.IkeTunnelConnectionParams
+import android.net.ipsec.ike.SaProposal
+import android.net.ipsec.ike.TunnelModeChildSessionParams
 import android.os.Build
+import android.system.OsConstants
 import android.util.AtomicFile
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +32,9 @@ object NativeIpsec {
     internal data class Settings(
         val selected: Boolean = false,
         val server: String = "",
-        val identity: String = ""
+        val identity: String = "",
+        // null means Android has no profile with an explicit reconnect choice yet.
+        val singleDevice: Boolean? = null
     ) {
         val configured get() = server.isNotBlank() && identity.isNotBlank()
     }
@@ -43,7 +54,10 @@ object NativeIpsec {
         if (!base.exists()) return Settings()
         return try {
             val data = JSONObject(base.readText())
-            Settings(data.getBoolean("selected"), data.getString("server"), data.getString("identity"))
+            Settings(
+                data.getBoolean("selected"), data.getString("server"), data.getString("identity"),
+                if (data.has("singleDevice")) data.getBoolean("singleDevice") else null
+            )
         } catch (_: Exception) {
             // Avoid starting Xray with an unrelated configuration on corrupt metadata.
             Settings(selected = true)
@@ -53,6 +67,7 @@ object NativeIpsec {
     internal fun save(context: Context, settings: Settings) {
         val data = JSONObject().put("selected", settings.selected)
             .put("server", settings.server).put("identity", settings.identity)
+        settings.singleDevice?.let { data.put("singleDevice", it) }
         val target = AtomicFile(file(context))
         val stream = target.startWrite()
         try {
@@ -71,9 +86,24 @@ object NativeIpsec {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_IPSEC_TUNNELS) &&
         context.getSystemService(VpnManager::class.java) != null
 
+    // Keep the same ID types as the platform's default profile. Other formats
+    // (numeric addresses, @-prefixed IDs, key IDs) still use the standard builder.
+    internal fun supportsSingleDevice(server: String, identity: String): Boolean {
+        fun domain(value: String): Boolean {
+            if (value.length !in 3..253 || '.' !in value ||
+                value.substringAfterLast('.').all { it in '0'..'9' }) return false
+            val label = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+            return value.split('.').all { it.matches(label) }
+        }
+        return domain(server) && identity.length <= 254 &&
+            identity.substringBefore('@').matches(Regex("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")) &&
+            domain(identity.substringAfter('@', ""))
+    }
+
     internal fun provision(context: Context, settings: Settings, psk: String): Intent? {
         check(Build.VERSION.SDK_INT >= 33 && supported(context))
         require(settings.configured && psk.isNotBlank())
+        require(settings.singleDevice != true || supportsSingleDevice(settings.server, settings.identity))
         require(settings.server.none { it.isWhitespace() || it in "/?#@[]" })
         require(':' !in settings.server || android.net.InetAddresses.isNumericAddress(settings.server))
         val key = psk.toByteArray(Charsets.UTF_8)
@@ -124,10 +154,52 @@ object NativeIpsec {
             else -> State.UNAVAILABLE
         }
 
-        fun provision(context: Context, settings: Settings, key: ByteArray): Intent? {
-            val builder = Ikev2VpnProfile.Builder(settings.server, settings.identity)
+        // INITIAL_CONTACT belongs in the authenticated exchange. Only assert it
+        // when this device is the sole user of the ID. Do not pin the profile to
+        // the network on which it was provisioned (often the trusted Wi-Fi).
+        private fun singleDeviceParams(settings: Settings, key: ByteArray): IkeTunnelConnectionParams {
+            val proposal = IkeSaProposal.Builder()
+                .addEncryptionAlgorithm(SaProposal.ENCRYPTION_ALGORITHM_AES_GCM_16, SaProposal.KEY_LEN_AES_128)
+                .addEncryptionAlgorithm(SaProposal.ENCRYPTION_ALGORITHM_AES_GCM_16, SaProposal.KEY_LEN_AES_256)
+                .addPseudorandomFunction(SaProposal.PSEUDORANDOM_FUNCTION_SHA2_256)
+                .addPseudorandomFunction(SaProposal.PSEUDORANDOM_FUNCTION_SHA2_384)
+                .addPseudorandomFunction(SaProposal.PSEUDORANDOM_FUNCTION_SHA2_512)
+                .addDhGroup(SaProposal.DH_GROUP_CURVE_25519)
+                .addDhGroup(SaProposal.DH_GROUP_3072_BIT_MODP)
+                .addDhGroup(SaProposal.DH_GROUP_2048_BIT_MODP)
+                .build()
+            val ike = IkeSessionParams.Builder()
+                .setServerHostname(settings.server)
+                .setRemoteIdentification(IkeFqdnIdentification(settings.server))
+                .setLocalIdentification(IkeRfc822AddrIdentification(settings.identity))
                 .setAuthPsk(key)
-                .setBypassable(false)
+                .addIkeSaProposal(proposal)
+                .addIkeOption(IkeSessionParams.IKE_OPTION_MOBIKE)
+                .addIkeOption(IkeSessionParams.IKE_OPTION_INITIAL_CONTACT)
+                .build()
+            val esp = ChildSaProposal.Builder()
+                .addEncryptionAlgorithm(SaProposal.ENCRYPTION_ALGORITHM_AES_GCM_16, SaProposal.KEY_LEN_AES_128)
+                .addEncryptionAlgorithm(SaProposal.ENCRYPTION_ALGORITHM_AES_GCM_16, SaProposal.KEY_LEN_AES_256)
+                .build()
+            // Mirror Android's address and DNS requests. A v4-only pool is fine
+            // even if the gateway hostname resolves only to an IPv6 address.
+            val child = TunnelModeChildSessionParams.Builder()
+                .addChildSaProposal(esp)
+                .addInternalAddressRequest(OsConstants.AF_INET)
+                .addInternalAddressRequest(OsConstants.AF_INET6)
+                .addInternalDnsServerRequest(OsConstants.AF_INET)
+                .addInternalDnsServerRequest(OsConstants.AF_INET6)
+                .build()
+            return IkeTunnelConnectionParams(ike, child)
+        }
+
+        fun provision(context: Context, settings: Settings, key: ByteArray): Intent? {
+            val builder = if (settings.singleDevice == true) {
+                Ikev2VpnProfile.Builder(singleDeviceParams(settings, key))
+            } else {
+                Ikev2VpnProfile.Builder(settings.server, settings.identity).setAuthPsk(key)
+            }
+            builder.setBypassable(false)
             if (Build.VERSION.SDK_INT >= 34) {
                 builder.setAutomaticNattKeepaliveTimerEnabled(true)
             }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -22,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -40,6 +43,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplexray.an.R
+import com.simplexray.an.service.NativeIpsec
 import com.simplexray.an.viewmodel.MainViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -136,7 +140,13 @@ internal fun ModeSettings(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = stringResource(R.string.mode_saved),
+                        text = stringResource(
+                            when {
+                                mainViewModel.ipsecNeedsResave -> R.string.ipsec_resave
+                                mainViewModel.ipsecSingleDevice -> R.string.ipsec_single_device_saved
+                                else -> R.string.mode_saved
+                            }
+                        ),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -191,12 +201,13 @@ internal fun ModeSettings(
         IpsecEditor(
             initialServer = mainViewModel.ipsecServer,
             initialIdentity = mainViewModel.ipsecIdentity,
+            initialSingleDevice = mainViewModel.ipsecSingleDevice,
             replacing = configured,
             canSave = !switchingMode && !inUse,
             onDismiss = { editing = false },
-            onSave = { server, identity, psk ->
+            onSave = { server, identity, psk, singleDevice ->
                 editing = false
-                mainViewModel.requestIpsec(server, identity, psk) { intent ->
+                mainViewModel.requestIpsec(server, identity, psk, singleDevice) { intent ->
                     try {
                         consent.launch(intent)
                     } catch (_: ActivityNotFoundException) {
@@ -215,13 +226,18 @@ internal fun ModeSettings(
 private fun IpsecEditor(
     initialServer: String,
     initialIdentity: String,
+    initialSingleDevice: Boolean,
     replacing: Boolean,
     canSave: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit
+    onSave: (String, String, String, Boolean) -> Unit
 ) {
     var server by remember { mutableStateOf(initialServer) }
     var identity by remember { mutableStateOf(initialIdentity) }
+    var singleDevice by remember { mutableStateOf(initialSingleDevice) }
+    val validForMode = remember(singleDevice, server, identity) {
+        !singleDevice || NativeIpsec.supportsSingleDevice(server.trim(), identity.trim())
+    }
     // Never restore a pre-shared key from saved state or an existing profile.
     var psk by remember { mutableStateOf("") }
 
@@ -260,6 +276,28 @@ private fun IpsecEditor(
                     ),
                     singleLine = true
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleable(singleDevice, role = Role.Switch) {
+                        singleDevice = it
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(stringResource(R.string.ipsec_single_device), Modifier.weight(1f))
+                    Switch(checked = singleDevice, onCheckedChange = null)
+                }
+                Text(
+                    text = stringResource(R.string.ipsec_single_device_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!validForMode) {
+                    Text(
+                        text = stringResource(R.string.ipsec_single_device_invalid),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 OutlinedTextField(
                     value = psk,
                     onValueChange = { psk = it },
@@ -276,9 +314,10 @@ private fun IpsecEditor(
         },
         confirmButton = {
             TextButton(
-                enabled = canSave && server.isNotBlank() && identity.isNotBlank() && psk.isNotBlank(),
+                enabled = canSave && validForMode && server.isNotBlank() &&
+                    identity.isNotBlank() && psk.isNotBlank(),
                 onClick = {
-                    onSave(server.trim(), identity.trim(), psk)
+                    onSave(server.trim(), identity.trim(), psk, singleDevice)
                     psk = ""
                 }
             ) {
