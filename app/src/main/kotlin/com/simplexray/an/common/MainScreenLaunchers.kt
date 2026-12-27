@@ -53,9 +53,10 @@ fun rememberMainScreenLaunchers(mainViewModel: MainViewModel): MainScreenLaunche
     val vpnPrepareLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result: ActivityResult ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
+        if (result.resultCode == android.app.Activity.RESULT_OK &&
+            !mainViewModel.ipsecMode.value && !mainViewModel.switchingMode.value
+        ) {
             mainViewModel.setControlMenuClickable(true)
-            mainViewModel.setServiceEnabled(true)
             mainViewModel.startTProxyService(TProxyService.ACTION_CONNECT)
         } else {
             mainViewModel.setControlMenuClickable(true)

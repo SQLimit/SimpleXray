@@ -123,7 +123,7 @@ fun ConfigScreen(
                                 .clip(MaterialTheme.shapes.extraLarge)
                                 .clickable {
                                     mainViewModel.updateSelectedConfigFile(file)
-                                    if (isServiceEnabled) {
+                                    if (isServiceEnabled && !mainViewModel.ipsecMode.value) {
                                         Log.d(
                                             TAG,
                                             "Config selected while service is running, requesting reload."

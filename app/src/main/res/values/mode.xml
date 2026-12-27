@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mode_title">Connection mode</string>
+    <string name="mode_xray" translatable="false">XrayCore</string>
+    <string name="mode_ikev2" translatable="false">IKEv2/IPsec</string>
+    <string name="mode_switching">Switching modes…</string>
+    <string name="mode_unsupported">IKEv2 mode requires Android 13 or later and system support for IPsec tunnels.</string>
+    <string name="mode_xray_summary">XrayCore uses your selected configuration. Switch to IKEv2 to use the built-in Android VPN.</string>
+    <string name="mode_ipsec_summary">Android manages the VPN connection. Your XrayCore settings are saved for when you switch back.</string>
+    <string name="mode_ipsec_connected">Android is managing the VPN connection. Disconnect before editing the profile.</string>
+    <string name="mode_profile">IKEv2/IPsec PSK</string>
+    <string name="mode_missing">No saved IKEv2 profile. Set it up to connect.</string>
+    <string name="mode_set_up">Set up</string>
+    <string name="mode_edit">Edit</string>
+    <string name="mode_saved">Profile saved</string>
+    <string name="mode_delete">Delete</string>
+    <string name="mode_delete_switch">To delete the profile, switch back to XrayCore and stop the service.</string>
+    <string name="mode_delete_stop">Stop XrayCore before deleting the IKEv2 profile.</string>
+    <string name="mode_delete_title">Delete IKEv2 profile?</string>
+    <string name="mode_delete_message">This removes the saved profile and its key from this device. You will need to enter them again to use IKEv2.</string>
+    <string name="mode_create_profile">Android will save this VPN profile. Enter the server address without a protocol or port.</string>
+    <string name="mode_replace_profile">Saving replaces the current IKEv2 profile and selects IKEv2 mode. Re-enter the pre-shared key.</string>
+    <string name="mode_server">Server address</string>
+    <string name="mode_identity">IPsec identifier</string>
+    <string name="mode_identity_help">Enter the client ID that the server expects for this device.</string>
+    <string name="mode_psk">Pre-shared key (PSK)</string>
+    <string name="mode_save_select">Save and select</string>
+    <string name="mode_automation_note">Turn off Android Always-on VPN to switch modes or disconnect on trusted Wi-Fi. Traffic may go directly over the network during a switch.</string>
+</resources>

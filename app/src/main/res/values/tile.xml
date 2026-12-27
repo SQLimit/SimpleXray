@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_ipsec_idle">IKEv2 · Off</string>
+    <string name="tile_ipsec_connecting">IKEv2 · Connecting…</string>
+    <string name="tile_ipsec_connected">IKEv2 · Connected</string>
+    <string name="tile_ipsec_failed">IKEv2 · Failed</string>
+    <string name="tile_ipsec_unavailable">IKEv2 · Unavailable</string>
+    <string name="tile_switch_failed">Open SimpleXray to check the configuration and VPN permission.</string>
+</resources>

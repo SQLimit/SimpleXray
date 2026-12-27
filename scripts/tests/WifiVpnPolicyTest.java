@@ -17,6 +17,21 @@ public final class WifiVpnPolicyTest {
     }
 
     public static void main(String[] args) {
+        check(WifiVpnPolicy.vpnDisabled(false, false), false);
+        check(WifiVpnPolicy.vpnDisabled(false, true), true);
+        check(WifiVpnPolicy.vpnDisabled(true, false), false);
+        check(WifiVpnPolicy.vpnDisabled(true, true), false);
+        for (boolean automatic : new boolean[] {false, true}) {
+            for (boolean coreOnly : new boolean[] {false, true}) {
+                for (boolean ready : new boolean[] {false, true}) {
+                    check(WifiVpnPolicy.shouldResume(false, automatic, coreOnly, ready), false);
+                    // Resume a live connection unless the new monitor can determine trust.
+                    boolean monitorInControl = automatic && !coreOnly && ready;
+                    check(WifiVpnPolicy.shouldResume(true, automatic, coreOnly, ready), !monitorInControl);
+                }
+            }
+        }
+
         for (int mask = 0; mask < 32; mask++) {
             boolean enabled = (mask & 1) != 0;
             boolean coreOnly = (mask & 2) != 0;
@@ -76,6 +91,32 @@ public final class WifiVpnPolicyTest {
         check(p.refreshUnknown(), false);
         check(p.next(true, true, 14000), IDLE);
         check(p.refreshUnknown(), true);
+
+        // Rules edits preserve a pending operation. Backend changes discard it immediately.
+        p = new WifiVpnPolicy();
+        check(p.next(true, false, 0), CONNECT);
+        p.rulesChanged();
+        check(p.next(true, false, 100), WAIT);
+        p.modeChanged();
+        check(p.next(false, true, 200), DISCONNECT);
+        p.modeChanged();
+        check(p.next(true, false, 300), CONNECT);
+        p.manualChange(true);
+        check(p.next(true, false, 400), IDLE);
+        p.modeChanged();
+        check(p.next(true, false, 500), CONNECT);
+        // A fresh mode gets the complete retry and unknown-SSID refresh budgets.
+        check(p.next(true, false, 5500), CONNECT);
+        check(p.next(true, false, 10500), CONNECT);
+        check(p.next(true, false, 15500), EXHAUSTED);
+        check(p.refreshUnknown(), true);
+        check(p.refreshUnknown(), true);
+        check(p.refreshUnknown(), false);
+        p.modeChanged();
+        check(p.refreshUnknown(), true);
+        check(p.refreshUnknown(), true);
+        check(p.refreshUnknown(), false);
+        check(p.next(true, false, 15600), CONNECT);
         System.out.println("WifiVpnPolicy: " + checks + " checks passed");
     }
 }

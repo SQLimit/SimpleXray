@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ipsec_action_failed">Could not complete the IKEv2 request. Check VPN permission, the address, the client ID and the key.</string>
+    <string name="ipsec_denied">VPN permission was cancelled. Set up IKEv2 again to use it.</string>
+    <string name="ipsec_single_device">Single-device reconnect</string>
+    <string name="ipsec_resave">To enable single-device reconnect, edit the profile, re-enter your key and save.</string>
+    <string name="ipsec_single_device_saved">Single-device reconnect enabled</string>
+    <string name="ipsec_single_device_help">For personal use on one device. When you reconnect, Android asks the server to close previous connections using this client ID. Leave this off if other devices share the ID.</string>
+    <string name="ipsec_single_device_invalid">Use a server domain and an email-style client ID, or turn off single-device reconnect to use another format.</string>
+    <string name="mode_change_failed">Could not switch modes. Check the connection and the Android always-on VPN setting.</string>
+</resources>

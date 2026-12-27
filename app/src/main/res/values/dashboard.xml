@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dashboard_traffic">Traffic</string>
+    <string name="dashboard_stats">Stats</string>
+    <string name="dashboard_idle">Disconnected</string>
+    <string name="dashboard_idle_hint">Use the start button to connect. Trusted Wi-Fi can pause the VPN automatically.</string>
+    <string name="dashboard_connecting_hint">Android is setting up an IPsec tunnel with the VPN server.</string>
+    <string name="dashboard_connected">Connected</string>
+    <string name="dashboard_connected_hint">Android manages this VPN connection. Traffic totals are unavailable in this mode.</string>
+    <string name="dashboard_failed">Connection failed</string>
+    <string name="dashboard_failed_hint">Check your network, server address and IPsec identifier. If needed, re-enter the key in Settings.</string>
+    <string name="dashboard_unavailable">Unavailable</string>
+    <string name="dashboard_unavailable_hint">Check IPsec support, your IKEv2 profile and VPN permission in Settings.</string>
+</resources>

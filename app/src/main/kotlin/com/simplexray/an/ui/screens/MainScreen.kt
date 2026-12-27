@@ -10,7 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.application
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -30,6 +34,7 @@ import com.simplexray.an.viewmodel.LogViewModel
 import com.simplexray.an.viewmodel.LogViewModelFactory
 import com.simplexray.an.viewmodel.MainViewModel
 import com.simplexray.an.viewmodel.MainViewUiEvent
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 @Composable
@@ -57,10 +62,27 @@ fun MainScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {}
 
+    val automationConsent = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (!mainViewModel.ipsecMode.value) WifiVpnMonitorService.sync(mainViewModel.application)
+    }
+
     DisposableEffect(mainViewModel) {
         mainViewModel.registerTProxyServiceReceivers()
         onDispose {
             mainViewModel.unregisterTProxyServiceReceivers()
+        }
+    }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val ipsec by mainViewModel.ipsecMode.collectAsStateWithLifecycle()
+    LaunchedEffect(lifecycle, ipsec) {
+        if (ipsec) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                mainViewModel.refreshIpsecState()
+                delay(1_000L)
+            }
         }
     }
 
@@ -80,7 +102,15 @@ fun MainScreen(
                     shareLauncher.launch(event.intent)
                 }
 
+                is MainViewUiEvent.PrepareXray -> {
+                    mainViewModel.prepareXrayAfterSwitch(
+                        event.resume,
+                        if (event.resume) launchers.vpnPrepareLauncher else automationConsent
+                    )
+                }
+
                 is MainViewUiEvent.StartService -> {
+                    if (mainViewModel.ipsecMode.value || mainViewModel.switchingMode.value) return@collectLatest
                     val started = mainViewModel.application.startService(event.intent)
                     if (started != null && event.intent.action != TProxyService.ACTION_RELOAD_CONFIG) {
                         WifiVpnMonitorService.manualChange()

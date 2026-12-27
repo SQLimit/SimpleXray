@@ -42,6 +42,7 @@ class WifiVpnMonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val connectivity by lazy { requireNotNull(getSystemService(ConnectivityManager::class.java)) }
     private val prefs by lazy { Preferences(this) }
+    private val disabled get() = WifiVpnPolicy.vpnDisabled(NativeIpsec.isSelected(this), prefs.disableVpn)
     private val networks = mutableMapOf<Network, WifiIdentity?>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var receiverRegistered = false
@@ -68,7 +69,7 @@ class WifiVpnMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val source = intent?.getStringExtra(EXTRA_SOURCE) ?: "sticky"
-        if (!WifiVpnSettings.isEnabled(this) || prefs.disableVpn) {
+        if (!WifiVpnSettings.isEnabled(this) || disabled) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -146,32 +147,56 @@ class WifiVpnMonitorService : Service() {
     }
 
     private fun registerWifiCallback() {
-        val callback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            wifiCallbackWithLocation()
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // A trusted AP may remain associated while Android uses cellular for internet.
+            // Observe the best non-VPN transport, even when our VPN is the default network.
+            val callback = bestNetworkCallback()
+            request.addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            connectivity.registerBestMatchingNetworkCallback(request.build(), callback, handler)
+            networkCallback = callback
         } else {
-            object : ConnectivityManager.NetworkCallback() {
+            val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) = addNetwork(network)
                 override fun onLost(network: Network) = removeNetwork(network)
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                     updateNetwork(network, legacyWifiIdentity())
                 }
             }
+            request.addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            connectivity.registerNetworkCallback(request.build(), callback, handler)
+            networkCallback = callback
         }
-        val request = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            .build()
-        connectivity.registerNetworkCallback(request, callback, handler)
-        networkCallback = callback
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun wifiCallbackWithLocation() =
+    private fun bestNetworkCallback() =
         object : ConnectivityManager.NetworkCallback(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
-            override fun onAvailable(network: Network) = addNetwork(network)
-            override fun onLost(network: Network) = removeNetwork(network)
+            private var best: Network? = null
+
+            override fun onAvailable(network: Network) {
+                if (networkCallback !== this) return
+                best = network
+                networks.clear()
+                addNetwork(network)
+            }
+
+            override fun onLost(network: Network) {
+                if (networkCallback !== this || network != best) return
+                best = null
+                removeNetwork(network)
+            }
+
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                updateNetwork(network, (capabilities.transportInfo as? WifiInfo)?.identity())
+                if (networkCallback !== this || network != best) return
+                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                ) {
+                    updateNetwork(network, (capabilities.transportInfo as? WifiInfo)?.identity())
+                } else if (network in networks) {
+                    removeNetwork(network)
+                }
             }
         }
 
@@ -212,7 +237,8 @@ class WifiVpnMonitorService : Service() {
     }
 
     private fun updateNetwork(network: Network, identity: WifiIdentity?) {
-        if (networks.put(network, identity) != identity) scheduleReconcile()
+        val added = network !in networks
+        if (networks.put(network, identity) != identity || added) scheduleReconcile()
     }
 
     @Suppress("DEPRECATION")
@@ -231,16 +257,12 @@ class WifiVpnMonitorService : Service() {
     }
 
     private fun desiredVpnState(): Boolean? {
-        if (rules.isEmpty() || prefs.disableVpn) return null
+        if (rules.isEmpty() || disabled) return null
         if (networks.isEmpty()) return true
         if (!canReadWifi(this)) return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return shouldConnect(legacyWifiIdentity())
 
-        val activeNetwork = connectivity.activeNetwork
-        if (activeNetwork != null && activeNetwork in networks) return shouldConnect(networks[activeNetwork])
-
-        // The active network can be the VPN. If several Wi-Fi links disagree, wait for a clear result.
-        return networks.values.map(::shouldConnect).distinct().singleOrNull()
+        return shouldConnect(networks.values.singleOrNull())
     }
 
     private fun shouldConnect(identity: WifiIdentity?): Boolean? {
@@ -251,7 +273,8 @@ class WifiVpnMonitorService : Service() {
     }
 
     private fun reconcileVpn() {
-        if (!WifiVpnSettings.isEnabled(this) || prefs.disableVpn || rules.isEmpty()) return
+        if (NativeIpsec.switching) return
+        if (!WifiVpnSettings.isEnabled(this) || disabled || rules.isEmpty()) return
         val desired = desiredVpnState()
         if (desired == null) {
             if (canReadWifi(this) && networks.size == 1 && policy.refreshUnknown()) {
@@ -262,7 +285,16 @@ class WifiVpnMonitorService : Service() {
             return
         }
         hasEvaluated = true
-        val step = policy.next(desired, isVpnRunning(), SystemClock.elapsedRealtime())
+        val ipsec = NativeIpsec.isSelected(this)
+        val running = if (ipsec) {
+            val state = NativeIpsec.state(this)
+            if (state == NativeIpsec.State.UNAVAILABLE) {
+                WifiMonitorLog.record(this, "IPsec state unavailable")
+                return
+            }
+            state.active
+        } else isVpnRunning()
+        val step = policy.next(desired, running, SystemClock.elapsedRealtime())
         when (step) {
             WifiVpnPolicy.Step.IDLE -> return
             WifiVpnPolicy.Step.WAIT -> {
@@ -277,6 +309,17 @@ class WifiVpnMonitorService : Service() {
         }
 
         val connect = step == WifiVpnPolicy.Step.CONNECT
+        if (ipsec) {
+            try {
+                NativeIpsec.setRunning(this, connect)
+                WifiMonitorLog.record(this, "IPsec request: $step")
+                scheduleReconcile(TRANSITION_CHECK_MS)
+            } catch (_: RuntimeException) {
+                policy.cancelRequest()
+                WifiMonitorLog.record(this, "IPsec request failed. Check the profile and permission")
+            }
+            return
+        }
         val action = if (connect) TProxyService.ACTION_CONNECT_FROM_WIFI else TProxyService.ACTION_DISCONNECT_FROM_WIFI
         val command = Intent(this, TProxyService::class.java).setAction(action)
         try {
@@ -316,6 +359,26 @@ class WifiVpnMonitorService : Service() {
         private var nextTileAttempt = 0L
         private var holdManualUntil = 0L
 
+        private fun vpnDisabled(context: Context) =
+            WifiVpnPolicy.vpnDisabled(NativeIpsec.isSelected(context), Preferences(context).disableVpn)
+
+        internal fun shouldResume(context: Context, wasRunning: Boolean, monitorReady: Boolean) =
+            WifiVpnPolicy.shouldResume(
+                wasRunning, WifiVpnSettings.isEnabled(context), vpnDisabled(context), monitorReady
+            )
+
+        internal fun modeChanged(context: Context): Boolean {
+            holdManualUntil = 0L
+            current?.get()?.policy?.modeChanged()
+            val ready = sync(context)
+            if (!ready) recheck()
+            return ready
+        }
+
+        internal fun recheck() {
+            current?.get()?.scheduleReconcile()
+        }
+
         internal fun manualChange() {
             val monitor = current?.get()
             if (monitor != null) {
@@ -340,7 +403,7 @@ class WifiVpnMonitorService : Service() {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
                     PackageManager.PERMISSION_GRANTED
             val action = WifiVpnPolicy.recovery(
-                WifiVpnSettings.isEnabled(context), Preferences(context).disableVpn,
+                WifiVpnSettings.isEnabled(context), vpnDisabled(context),
                 monitor != null, canReadWifi(context), background
             )
             when (action) {
@@ -359,7 +422,7 @@ class WifiVpnMonitorService : Service() {
         }
 
         fun sync(context: Context): Boolean {
-            if (!WifiVpnSettings.isEnabled(context) || Preferences(context).disableVpn) {
+            if (!WifiVpnSettings.isEnabled(context) || vpnDisabled(context)) {
                 startingUntil = 0L
                 holdManualUntil = 0L
                 context.stopService(Intent(context, WifiVpnMonitorService::class.java))

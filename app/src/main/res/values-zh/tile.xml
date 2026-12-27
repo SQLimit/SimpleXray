@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_ipsec_idle">IKEv2 · 未连接</string>
+    <string name="tile_ipsec_connecting">IKEv2 · 连接中…</string>
+    <string name="tile_ipsec_connected">IKEv2 · 已连接</string>
+    <string name="tile_ipsec_failed">IKEv2 · 连接失败</string>
+    <string name="tile_ipsec_unavailable">IKEv2 · 不可用</string>
+    <string name="tile_switch_failed">请打开 SimpleXray 检查配置和 VPN 授权。</string>
+</resources>

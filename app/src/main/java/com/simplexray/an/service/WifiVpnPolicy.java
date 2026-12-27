@@ -4,6 +4,16 @@ package com.simplexray.an.service;
 final class WifiVpnPolicy {
     enum Recovery { IGNORE, RECHECK, NEED_LOCATION, NEED_BACKGROUND_LOCATION, START }
 
+    static boolean vpnDisabled(boolean ipsec, boolean coreOnly) {
+        return !ipsec && coreOnly;
+    }
+
+    // When automation manages the new VPN, let it evaluate the current network first.
+    static boolean shouldResume(boolean wasRunning, boolean automationEnabled, boolean targetDisabled,
+                                boolean monitorReady) {
+        return wasRunning && (!automationEnabled || targetDisabled || !monitorReady);
+    }
+
     static Recovery recovery(boolean enabled, boolean vpnDisabled, boolean monitoring,
                              boolean canReadWifi, boolean canReadInBackground) {
         if (!enabled || vpnDisabled) return Recovery.IGNORE;
@@ -27,6 +37,13 @@ final class WifiVpnPolicy {
         manual = false;
         attempts = 0;
         refreshes = 0;
+    }
+
+    // A different backend cannot acknowledge a request made to the previous one.
+    void modeChanged() {
+        rulesChanged();
+        pending = null;
+        requestedAt = 0;
     }
 
     // Re-register only twice per unresolved handover. Never guess that an unknown SSID is trusted.

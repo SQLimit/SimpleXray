@@ -106,11 +106,15 @@ fun rememberMainScreenCallbacks(
     }
 
     val onSwitchVpnService: () -> Unit = {
-        logViewModel.clearLogs()
-        if (mainViewModel.isServiceEnabled.value) {
-            mainViewModel.stopTProxyService()
-        } else {
-            mainViewModel.startServiceIfStopped(launchers.vpnPrepareLauncher)
+        if (mainViewModel.ipsecMode.value) {
+            mainViewModel.toggleIpsec()
+        } else if (!mainViewModel.switchingMode.value) {
+            logViewModel.clearLogs()
+            if (mainViewModel.isServiceEnabled.value) {
+                mainViewModel.stopTProxyService()
+            } else {
+                mainViewModel.startServiceIfStopped(launchers.vpnPrepareLauncher)
+            }
         }
     }
 

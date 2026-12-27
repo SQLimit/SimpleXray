@@ -93,7 +93,8 @@ fun AppScaffold(
                 onPerformBackup,
                 onPerformRestore,
                 onSwitchVpnService,
-                mainViewModel.controlMenuClickable.collectAsState().value,
+                mainViewModel.controlMenuClickable.collectAsState().value &&
+                    !mainViewModel.switchingMode.collectAsState().value,
                 mainViewModel.isServiceEnabled.collectAsState().value,
                 logViewModel,
                 logListState = logListState,

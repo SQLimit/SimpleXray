@@ -52,7 +52,11 @@ import com.simplexray.an.service.WifiVpnMonitorService
 private enum class WifiLocationAccess { NO_PRECISE, FOREGROUND, BACKGROUND }
 
 @Composable
-internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
+internal fun TrustedWifiSettings(
+    vpnDisabled: Boolean,
+    ipsecMode: Boolean,
+    switchingMode: Boolean
+) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(WifiVpnSettings.isEnabled(context)) }
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -112,7 +116,7 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
     val vpnPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        if (VpnService.prepare(context) == null) {
+        if (ipsecMode || VpnService.prepare(context) == null) {
             commit()
         } else {
             error = R.string.wifi_vpn_vpn_permission
@@ -120,7 +124,8 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
     }
 
     fun saveWithVpnPermission() {
-        val request = VpnService.prepare(context)
+        // A platform profile gets consent during provisioning, not from VpnService.
+        val request = if (ipsecMode) null else VpnService.prepare(context)
         if (request == null) commit() else vpnPermission.launch(request)
     }
 
@@ -157,7 +162,7 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
     }
 
     ListItem(
-        modifier = Modifier.clickable {
+        modifier = Modifier.clickable(enabled = !switchingMode) {
             draftEnabled = enabled
             draftRules = WifiVpnSettings.rulesText(context)
             error = null
@@ -265,7 +270,11 @@ internal fun TrustedWifiSettings(vpnDisabled: Boolean) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = ::save) { Text(stringResource(R.string.save)) } },
+        confirmButton = {
+            TextButton(onClick = ::save, enabled = !switchingMode) {
+                Text(stringResource(R.string.save))
+            }
+        },
         dismissButton = {
             TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel)) }
         }

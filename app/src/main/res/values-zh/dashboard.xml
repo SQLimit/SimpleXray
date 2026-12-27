@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dashboard_traffic">流量</string>
+    <string name="dashboard_stats">运行统计</string>
+    <string name="dashboard_idle">未连接</string>
+    <string name="dashboard_idle_hint">点按启动按钮即可连接。启用受信任 Wi-Fi 后，连上列表中的网络会自动断开 VPN。</string>
+    <string name="dashboard_connecting_hint">Android 正在与 VPN 服务器建立 IPsec 隧道。</string>
+    <string name="dashboard_connected">已连接</string>
+    <string name="dashboard_connected_hint">Android 正在管理 VPN 连接。此模式下无法显示流量统计。</string>
+    <string name="dashboard_failed">连接失败</string>
+    <string name="dashboard_failed_hint">请检查网络、服务器地址和 IPsec 标识符。必要时可在设置中重新输入预共享密钥。</string>
+    <string name="dashboard_unavailable">暂不可用</string>
+    <string name="dashboard_unavailable_hint">请确认系统支持 IPsec 隧道，并检查 IKEv2 配置和 VPN 授权。</string>
+</resources>

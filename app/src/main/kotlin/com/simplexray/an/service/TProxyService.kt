@@ -95,6 +95,11 @@ class TProxyService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A queued tile request or START_STICKY restart can outlive a mode change.
+        if (NativeIpsec.isSelected(this)) {
+            stopXray()
+            return START_NOT_STICKY
+        }
         val action = intent?.action
         when (action) {
             ACTION_CONNECT_FROM_WIFI -> {

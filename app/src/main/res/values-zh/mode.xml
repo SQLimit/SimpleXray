@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mode_title">连接模式</string>
+    <string name="mode_switching">正在切换模式…</string>
+    <string name="mode_unsupported">IKEv2 模式需要 Android 13 或更高版本，且系统须支持 IPsec 隧道。</string>
+    <string name="mode_xray_summary">XrayCore 使用当前选中的配置。切换到 IKEv2 可使用 Android 原生 VPN。</string>
+    <string name="mode_ipsec_summary">Android 管理 VPN 连接。切回 XrayCore 后，原有的代理设置会继续生效。</string>
+    <string name="mode_ipsec_connected">Android 正在管理 VPN 连接。如需编辑配置，请先断开连接。</string>
+    <string name="mode_profile">IKEv2/IPsec PSK</string>
+    <string name="mode_missing">未找到 IKEv2 配置，请先完成设置。</string>
+    <string name="mode_set_up">设置</string>
+    <string name="mode_edit">编辑</string>
+    <string name="mode_saved">已保存配置</string>
+    <string name="mode_delete">删除</string>
+    <string name="mode_delete_switch">如需删除配置，请先切回 XrayCore 并确保服务已停止。</string>
+    <string name="mode_delete_stop">请先停止 XrayCore，再删除 IKEv2 配置。</string>
+    <string name="mode_delete_title">删除 IKEv2 配置？</string>
+    <string name="mode_delete_message">将从本机移除已保存的 IKEv2 配置和预共享密钥。再次使用时需要重新填写。</string>
+    <string name="mode_create_profile">Android 将保存此 VPN 配置。服务器地址只需填写域名或 IP，省略协议和端口。</string>
+    <string name="mode_replace_profile">保存后将替换原有的 IKEv2 配置，并选用 IKEv2 模式。请重新输入预共享密钥。</string>
+    <string name="mode_server">服务器地址</string>
+    <string name="mode_identity">IPsec 标识符</string>
+    <string name="mode_identity_help">填写服务器为这台设备指定的客户端身份。</string>
+    <string name="mode_psk">预共享密钥（PSK）</string>
+    <string name="mode_save_select">保存并选用</string>
+    <string name="mode_automation_note">使用模式切换或受信任 Wi-Fi 时，请关闭系统的「始终开启 VPN」。切换期间，流量可能短暂直连。</string>
+</resources>
